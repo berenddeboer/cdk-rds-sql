@@ -303,6 +303,40 @@ const database = new Database(this, "Database", {
 })
 ```
 
+## Adopting existing roles and databases
+
+A role or database that already exists makes `Role` and `Database`
+fail on create. Set `ifNotExists` to adopt it instead, for example when
+it moves to another stack and the old resource was retained:
+
+```ts
+const role = new Role(this, "Role", {
+  provider: provider,
+  roleName: "myrole",
+  databaseName: "mydb",
+  ifNotExists: true,
+})
+
+const database = new Database(this, "Database", {
+  provider: provider,
+  databaseName: "mydb",
+  owner: role,
+  ifNotExists: true,
+})
+```
+
+On PostgreSQL, a missing role or database is created as usual. An
+existing role is altered to `login`, and with password authentication
+it is given the password of the role's new secret. An existing database
+only has its owner set. Grants are applied either way. MySQL already
+creates users and databases with `IF NOT EXISTS`, so the property
+changes nothing there. DSQL roles do not support it.
+
+Only create changes: deleting the resource still drops the role or
+database. To move one between stacks without dropping it, first deploy
+the old resource with `RemovalPolicy.RETAIN`, then remove it and add
+the new one with `ifNotExists`.
+
 ## Schema
 
 Create a schema in the default database as follows:

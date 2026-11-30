@@ -21,6 +21,24 @@ export interface DatabaseProps extends DatabaseAttributes {
    * Provider.
    */
   readonly provider: IProvider
+
+  /**
+   * Adopt the database if it already exists, instead of failing to create it.
+   *
+   * Use this to bring a database that already exists under this
+   * resource, for example when it moves to another stack and the old
+   * resource was retained. On create, PostgreSQL then checks
+   * `pg_database` first: a missing database is created as usual, and an
+   * existing one only has its owner set. MySQL already creates databases
+   * with `IF NOT EXISTS`, so this changes nothing there.
+   *
+   * Only create is affected: update and delete behave as before, so
+   * deleting the resource still drops the database unless its removal
+   * policy retains it.
+   *
+   * @default false - creating a database that already exists fails
+   */
+  readonly ifNotExists?: boolean
 }
 
 export interface IDatabase {
@@ -63,6 +81,7 @@ export class Database extends CustomResource implements IDatabase {
         ResourceId: props.databaseName,
         ...(props.provider.secret ? { SecretArn: props.provider.secret.secretArn } : {}),
         Owner: props.owner?.roleName,
+        ...(props.ifNotExists ? { IfNotExists: true } : {}),
       },
     })
     this.node.addDependency(props.provider)

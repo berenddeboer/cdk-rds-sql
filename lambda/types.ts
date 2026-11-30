@@ -5,6 +5,8 @@ import type { RdsSqlResource } from "../src/enum"
 export interface EngineDatabaseProperties {
   readonly Owner?: string
   readonly MasterOwner?: string
+  /** Adopt the database when it already exists instead of failing. */
+  readonly IfNotExists?: boolean
 }
 
 export interface EngineRoleProperties {
@@ -12,6 +14,8 @@ export interface EngineRoleProperties {
   readonly DatabaseName?: string
   readonly EnableIamAuth?: boolean
   readonly MaxUserConnections?: number
+  /** Adopt the role when it already exists instead of failing. */
+  readonly IfNotExists?: boolean
 }
 
 export interface EngineSchemaProperties {
@@ -38,8 +42,11 @@ export interface CommonProperties extends CloudFormationCustomResourceResourcePr
 }
 
 // CloudFormation-specific properties (engine properties + CloudFormation metadata)
-export interface DatabaseProperties extends CommonProperties, EngineDatabaseProperties {
+export interface DatabaseProperties
+  extends CommonProperties,
+    Omit<EngineDatabaseProperties, "IfNotExists"> {
   readonly Resource: RdsSqlResource.DATABASE
+  readonly IfNotExists?: string // CloudFormation passes boolean as string
 }
 
 export interface RoleProperties extends CommonProperties {
@@ -49,6 +56,7 @@ export interface RoleProperties extends CommonProperties {
   readonly EnableIamAuth?: string // CloudFormation passes boolean as string
   /** CloudFormation may pass the number as a string. */
   readonly MaxUserConnections?: string | number
+  readonly IfNotExists?: string // CloudFormation passes boolean as string
 }
 
 export interface SchemaProperties extends CommonProperties, EngineSchemaProperties {

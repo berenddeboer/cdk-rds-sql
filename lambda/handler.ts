@@ -41,11 +41,18 @@ const secrets_client = new SecretsManagerClient({})
 
 // Helper functions to extract engine properties from CloudFormation properties
 // These functions throw if the resource type doesn't match the expected type
+function parseBoolean(value: unknown): boolean {
+  return value === true || value === "true" || value === "1"
+}
+
 function toDatabaseEngineProps(props: ResourceProperties): EngineDatabaseProperties {
   if (props.Resource !== RdsSqlResource.DATABASE) {
     throw new Error(`Expected DATABASE resource, got ${props.Resource}`)
   }
-  return props
+  return {
+    ...props,
+    IfNotExists: parseBoolean(props.IfNotExists),
+  }
 }
 
 function parseMaxUserConnections(value: unknown): number | undefined {
@@ -71,6 +78,7 @@ function toRoleEngineProps(props: ResourceProperties): EngineRoleProperties {
     ...props,
     EnableIamAuth: props.EnableIamAuth === "true" || props.EnableIamAuth === "1",
     MaxUserConnections: parseMaxUserConnections(props.MaxUserConnections),
+    IfNotExists: parseBoolean(props.IfNotExists),
   }
 }
 
@@ -203,9 +211,15 @@ export const handler = async (
   switch (requestType) {
     case "Create": {
       switch (resource) {
-        case RdsSqlResource.DATABASE:
-          sql = dbEngine.createDatabase(resourceId, toDatabaseEngineProps(event.ResourceProperties))
+        case RdsSqlResource.DATABASE: {
+          const databaseProps = toDatabaseEngineProps(event.ResourceProperties)
+          // With ifNotExists, an existing database is adopted: only its owner is set.
+          const exists = databaseProps.IfNotExists
+            ? await dbEngine.databaseExists(resourceId, config)
+            : false
+          sql = dbEngine.createDatabase(resourceId, databaseProps, exists)
           break
+        }
         case RdsSqlResource.ROLE:
           sql = await dbEngine.createRole(resourceId, toRoleEngineProps(event.ResourceProperties))
           break

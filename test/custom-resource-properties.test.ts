@@ -338,6 +338,30 @@ describe("Custom Resource Properties", () => {
       }).toThrow("non-negative integer")
     })
 
+    test("role with ifNotExists passes IfNotExists, and only when set", () => {
+      new Role(stack, "AdoptedRole", {
+        provider,
+        roleName: "adopted_role",
+        databaseName: "test_db",
+        ifNotExists: true,
+      })
+      new Role(stack, "PlainRole", {
+        provider,
+        roleName: "plain_role",
+        databaseName: "test_db",
+      })
+
+      const template = Template.fromStack(stack)
+      const adopted = template.findResources("AWS::CloudFormation::CustomResource", {
+        Properties: { Resource: "role", ResourceId: "adopted_role" },
+      })
+      const plain = template.findResources("AWS::CloudFormation::CustomResource", {
+        Properties: { Resource: "role", ResourceId: "plain_role" },
+      })
+      expect(Object.values(adopted)[0]?.Properties.IfNotExists).toBe(true)
+      expect(Object.values(plain)[0]?.Properties.IfNotExists).toBeUndefined()
+    })
+
     test("role properties remain consistent across builds", () => {
       new Role(stack, "TestRole", {
         provider: provider,
@@ -390,6 +414,23 @@ describe("Custom Resource Properties", () => {
         ResourceId: "test_db",
         SecretArn: Match.anyValue(),
         // Owner property is absent when not specified
+      })
+    })
+
+    test("database with ifNotExists passes IfNotExists", () => {
+      new Database(stack, "TestDatabase", {
+        provider: provider,
+        databaseName: "test_db",
+        ifNotExists: true,
+      })
+
+      const template = Template.fromStack(stack)
+
+      validateCustomResourceProperties(template, "database", {
+        Resource: "database",
+        ResourceId: "test_db",
+        SecretArn: Match.anyValue(),
+        IfNotExists: true,
       })
     })
 
@@ -612,6 +653,16 @@ describe("Custom Resource Properties", () => {
           maxUserConnections: 5,
         })
       }).toThrow("only supported for MySQL/MariaDB")
+    })
+
+    test("DSQL role rejects ifNotExists", () => {
+      expect(() => {
+        new Role(dsqlStack, "AdoptedDsqlRole", {
+          provider: dsqlProvider,
+          roleName: "dsql_role",
+          ifNotExists: true,
+        })
+      }).toThrow("ifNotExists is not supported for DSQL roles")
     })
 
     test("DSQL role creation does not include SecretArn", () => {

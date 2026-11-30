@@ -251,6 +251,66 @@ test("change role password", async () => {
   }
 })
 
+test("role with ifNotExists adopts an existing role", async () => {
+  const roleName = "adopted"
+  const client = await newClient()
+  try {
+    await client.query("create role adopted with nologin password 'oldpassword'")
+    const create = createRequest("role", roleName, {
+      PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+      DatabaseName: "postgres",
+      IfNotExists: "true",
+    })
+    await handler(create)
+    expect(await roleExists(client, roleName)).toEqual(true)
+
+    // The adopted role can now log in with the secret's password
+    const client2 = await newClient({
+      user: roleName,
+    })
+    await client2.end()
+  } finally {
+    await client.end()
+  }
+})
+
+test("role with ifNotExists still creates a missing role", async () => {
+  const roleName = "fresh"
+  const create = createRequest("role", roleName, {
+    PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+    IfNotExists: "true",
+  })
+  await handler(create)
+  const client = await newClient()
+  try {
+    expect(await roleExists(client, roleName)).toEqual(true)
+  } finally {
+    await client.end()
+  }
+})
+
+test("database with ifNotExists adopts an existing database", async () => {
+  const databaseName = "adopteddb"
+  const roleName = "adoptedowner"
+  const client = await newClient()
+  try {
+    await client.query("create database adopteddb")
+    const create_role = createRequest("role", roleName, {
+      PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+    })
+    await handler(create_role)
+    const create_db = createRequest("database", databaseName, {
+      Owner: roleName,
+      IfNotExists: "true",
+    })
+    await handler(create_db)
+    expect(await databaseExists(client, databaseName)).toEqual(true)
+    expect(await databaseOwnerIs(client, databaseName, roleName)).toEqual(true)
+  } finally {
+    await client.end()
+  }
+})
+
 test("database", async () => {
   const oldDatabaseName = "mydb"
   const newDatabaseName = "mydb2"
