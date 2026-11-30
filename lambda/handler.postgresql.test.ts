@@ -349,6 +349,18 @@ test("database with ifNotExists adopts an existing database", async () => {
   }
 })
 
+test("database with ifNotExists still creates a missing database", async () => {
+  const databaseName = "freshdb"
+  const client = await newClient()
+  try {
+    expect(await databaseExists(client, databaseName)).toEqual(false)
+    await handler(createRequest("database", databaseName, { IfNotExists: "true" }))
+    expect(await databaseExists(client, databaseName)).toEqual(true)
+  } finally {
+    await client.end()
+  }
+})
+
 test("database", async () => {
   const oldDatabaseName = "mydb"
   const newDatabaseName = "mydb2"

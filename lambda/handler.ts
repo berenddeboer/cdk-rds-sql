@@ -76,7 +76,7 @@ function toRoleEngineProps(props: ResourceProperties): EngineRoleProperties {
   // CloudFormation stringifies custom resource numbers; accept either form.
   return {
     ...props,
-    EnableIamAuth: props.EnableIamAuth === "true" || props.EnableIamAuth === "1",
+    EnableIamAuth: parseBoolean(props.EnableIamAuth),
     MaxUserConnections: parseMaxUserConnections(props.MaxUserConnections),
     IfNotExists: parseBoolean(props.IfNotExists),
   }

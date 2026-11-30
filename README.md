@@ -332,10 +332,21 @@ only has its owner set. Grants are applied either way. MySQL already
 creates users and databases with `IF NOT EXISTS`, so the property
 changes nothing there. DSQL roles do not support it.
 
+Adopting a password-authenticated role replaces its existing password.
+Clients using the old credentials will need to switch to the new secret.
+
 Only create changes: deleting the resource still drops the role or
 database. To move one between stacks without dropping it, first deploy
 the old resource with `RemovalPolicy.RETAIN`, then remove it and add
 the new one with `ifNotExists`.
+
+For adopted resources that should survive stack deletion, also apply
+`RemovalPolicy.RETAIN` to the new `Role` and `Database` constructs.
+
+On PostgreSQL, the existence check and creation can race with another
+creator for both roles and databases. The role's `DO` block does not
+serialize concurrent requests. Avoid concurrently creating the same
+role or database from multiple stacks.
 
 ## Schema
 
