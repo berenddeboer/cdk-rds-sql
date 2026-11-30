@@ -88,15 +88,18 @@ export class PostgresqlEngine extends AbstractEngine {
     }
 
     if (props?.IfNotExists) {
-      // A named dollar quote, so nothing in a password can end the block early.
-      sql.push(
-        pgFormat(
-          "DO $cdk_rds_sql$\nBEGIN\n  IF NOT EXISTS (select from pg_catalog.pg_roles where rolname = %L) THEN\n    %s;\n  ELSE\n    %s;\n  END IF;\nEND$cdk_rds_sql$;",
-          resourceId,
-          create,
-          adopt
-        )
+      const body = pgFormat(
+        "\nBEGIN\n  IF NOT EXISTS (select from pg_catalog.pg_roles where rolname = %L) THEN\n    %s;\n  ELSE\n    %s;\n  END IF;\nEND",
+        resourceId,
+        create,
+        adopt
       )
+      // Dollar quoting ignores inner SQL quotes, so avoid collisions anywhere in the body.
+      let tag = "cdk_rds_sql"
+      while (body.includes(`$${tag}$`)) {
+        tag += "_"
+      }
+      sql.push(`DO $${tag}$${body}$${tag}$;`)
     } else {
       sql.push(create)
     }

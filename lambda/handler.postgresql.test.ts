@@ -1,6 +1,7 @@
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
 import { Client, type ClientConfig } from "pg"
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers"
+import { PostgresqlEngine } from "./engine.postgresql"
 import { handler } from "./handler"
 import {
   createRequest,
@@ -286,6 +287,43 @@ test("role with ifNotExists still creates a missing role", async () => {
     expect(await roleExists(client, roleName)).toEqual(true)
   } finally {
     await client.end()
+  }
+})
+
+test("role with ifNotExists safely quotes dollar delimiters when creating and adopting", async () => {
+  const roleName = "quoted$cdk_rds_sql$role"
+  const passwords = ["p'w\\$cdk_rds_sql_$$$d", "new'\\$cdk_rds_sql$$cdk_rds_sql_$"]
+  const prototype = PostgresqlEngine.prototype as unknown as {
+    getPassword: (arn: string) => Promise<string>
+  }
+  const passwordMock = jest.spyOn(prototype, "getPassword")
+  try {
+    // The first request creates the role; the second adopts it and replaces its password.
+    for (const password of passwords) {
+      passwordMock.mockResolvedValue(password)
+      await handler(
+        createRequest("role", roleName, {
+          PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+          IfNotExists: "true",
+        })
+      )
+      const client = new Client({
+        host: pgHost,
+        port: pgPort,
+        database: DB_DEFAULT_DB,
+        user: roleName,
+        password,
+      })
+      await client.connect()
+      try {
+        const result = await client.query("select current_user")
+        expect(result.rows[0].current_user).toBe(roleName)
+      } finally {
+        await client.end()
+      }
+    }
+  } finally {
+    passwordMock.mockRestore()
   }
 })
 
