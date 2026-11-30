@@ -1,6 +1,7 @@
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
 import { Client, type ClientConfig } from "pg"
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers"
+import { PostgresqlEngine } from "./engine.postgresql"
 import { handler } from "./handler"
 import {
   createRequest,
@@ -246,6 +247,115 @@ test("change role password", async () => {
       PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
     })
     await handler(update)
+  } finally {
+    await client.end()
+  }
+})
+
+test("role with ifNotExists adopts an existing role", async () => {
+  const roleName = "adopted"
+  const client = await newClient()
+  try {
+    await client.query("create role adopted with nologin password 'oldpassword'")
+    const create = createRequest("role", roleName, {
+      PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+      DatabaseName: "postgres",
+      IfNotExists: "true",
+    })
+    await handler(create)
+    expect(await roleExists(client, roleName)).toEqual(true)
+
+    // The adopted role can now log in with the secret's password
+    const client2 = await newClient({
+      user: roleName,
+    })
+    await client2.end()
+  } finally {
+    await client.end()
+  }
+})
+
+test("role with ifNotExists still creates a missing role", async () => {
+  const roleName = "fresh"
+  const create = createRequest("role", roleName, {
+    PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+    IfNotExists: "true",
+  })
+  await handler(create)
+  const client = await newClient()
+  try {
+    expect(await roleExists(client, roleName)).toEqual(true)
+  } finally {
+    await client.end()
+  }
+})
+
+test("role with ifNotExists safely quotes dollar delimiters when creating and adopting", async () => {
+  const roleName = "quoted$cdk_rds_sql$role"
+  const passwords = ["p'w\\$cdk_rds_sql_$$$d", "new'\\$cdk_rds_sql$$cdk_rds_sql_$"]
+  const prototype = PostgresqlEngine.prototype as unknown as {
+    getPassword: (arn: string) => Promise<string>
+  }
+  const passwordMock = jest.spyOn(prototype, "getPassword")
+  try {
+    // The first request creates the role; the second adopts it and replaces its password.
+    for (const password of passwords) {
+      passwordMock.mockResolvedValue(password)
+      await handler(
+        createRequest("role", roleName, {
+          PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+          IfNotExists: "true",
+        })
+      )
+      const client = new Client({
+        host: pgHost,
+        port: pgPort,
+        database: DB_DEFAULT_DB,
+        user: roleName,
+        password,
+      })
+      await client.connect()
+      try {
+        const result = await client.query("select current_user")
+        expect(result.rows[0].current_user).toBe(roleName)
+      } finally {
+        await client.end()
+      }
+    }
+  } finally {
+    passwordMock.mockRestore()
+  }
+})
+
+test("database with ifNotExists adopts an existing database", async () => {
+  const databaseName = "adopteddb"
+  const roleName = "adoptedowner"
+  const client = await newClient()
+  try {
+    await client.query("create database adopteddb")
+    const create_role = createRequest("role", roleName, {
+      PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
+    })
+    await handler(create_role)
+    const create_db = createRequest("database", databaseName, {
+      Owner: roleName,
+      IfNotExists: "true",
+    })
+    await handler(create_db)
+    expect(await databaseExists(client, databaseName)).toEqual(true)
+    expect(await databaseOwnerIs(client, databaseName, roleName)).toEqual(true)
+  } finally {
+    await client.end()
+  }
+})
+
+test("database with ifNotExists still creates a missing database", async () => {
+  const databaseName = "freshdb"
+  const client = await newClient()
+  try {
+    expect(await databaseExists(client, databaseName)).toEqual(false)
+    await handler(createRequest("database", databaseName, { IfNotExists: "true" }))
+    expect(await databaseExists(client, databaseName)).toEqual(true)
   } finally {
     await client.end()
   }

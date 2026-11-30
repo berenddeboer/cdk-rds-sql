@@ -103,6 +103,27 @@ export interface RoleProps {
    * @default undefined - no connection limit is applied
    */
   readonly maxUserConnections?: number
+
+  /**
+   * Adopt the role if it already exists, instead of failing to create it.
+   *
+   * Use this to bring a role that already exists in the database under
+   * this resource, for example when it moves to another stack and the
+   * old resource was retained. On create, PostgreSQL then checks
+   * `pg_roles` first: a missing role is created as usual, an existing
+   * one is altered to `login` and, for password authentication, given
+   * the password of this role's secret. Grants are applied either way.
+   * MySQL already creates users with `IF NOT EXISTS`, so this changes
+   * nothing there. DSQL does not support this property and throws if it
+   * is set.
+   *
+   * Only create is affected: update and delete behave as before, so
+   * deleting the resource still drops the role unless its removal
+   * policy retains it.
+   *
+   * @default false - creating a role that already exists fails
+   */
+  readonly ifNotExists?: boolean
 }
 
 // Private Parameters construct (not exported)
@@ -192,6 +213,9 @@ export class Role extends Construct {
       if (!Number.isInteger(props.maxUserConnections) || props.maxUserConnections < 0) {
         throw new Error("maxUserConnections must be a non-negative integer")
       }
+    }
+    if (props.ifNotExists && props.provider.engine === DatabaseEngine.DSQL) {
+      throw new Error("ifNotExists is not supported for DSQL roles")
     }
     if (props.provider.engine !== DatabaseEngine.DSQL) {
       if (props.database && props.databaseName) {
@@ -302,6 +326,7 @@ export class Role extends Construct {
       databaseName: props.databaseName,
       enableIamAuth: useIamAuth,
       maxUserConnections: props.maxUserConnections,
+      ifNotExists: props.ifNotExists,
     })
 
     if (this.secret) {

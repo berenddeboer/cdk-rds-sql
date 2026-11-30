@@ -53,6 +53,13 @@ export interface RoleProps {
    * @default undefined - no connection limit is applied
    */
   readonly maxUserConnections?: number
+
+  /**
+   * Adopt the role if it already exists, instead of failing to create it.
+   *
+   * @default false
+   */
+  readonly ifNotExists?: boolean
 }
 
 export class Role extends CustomResource {
@@ -72,6 +79,7 @@ export class Role extends CustomResource {
         ...(props.maxUserConnections !== undefined
           ? { MaxUserConnections: props.maxUserConnections }
           : {}),
+        ...(props.ifNotExists ? { IfNotExists: true } : {}),
       },
     })
     this.node.addDependency(props.provider)

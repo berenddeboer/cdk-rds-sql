@@ -27,7 +27,17 @@ export abstract class AbstractEngine {
         : (_message?: any, ..._optionalParams: any[]) => {}
   }
 
-  abstract createDatabase(resourceId: string, props: EngineDatabaseProperties): string | string[]
+  /**
+   * SQL to create a database.
+   *
+   * @param exists true when `IfNotExists` is set and the database already
+   * exists: the engine then returns only what adopting it needs.
+   */
+  abstract createDatabase(
+    resourceId: string,
+    props: EngineDatabaseProperties,
+    exists?: boolean
+  ): string | string[]
   abstract updateDatabase(
     resourceId: string,
     oldResourceId: string,
@@ -75,6 +85,14 @@ export abstract class AbstractEngine {
    * calls this before create/update/delete SQL is built.
    */
   async prepare(_config: EngineConnectionConfig): Promise<void> {}
+
+  /**
+   * Whether a database exists, for `IfNotExists`. Engines whose create
+   * statement is already idempotent need not override this.
+   */
+  async databaseExists(_resourceId: string, _config: EngineConnectionConfig): Promise<boolean> {
+    return false
+  }
 
   abstract executeSQL(sql: string | string[], config: EngineConnectionConfig): Promise<any>
 

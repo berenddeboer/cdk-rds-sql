@@ -127,6 +127,58 @@ describe("PostgreSQL Engine", () => {
       const sql = engine.createDatabase("testdb", {})
       expect(sql).toContain("create database testdb")
     })
+
+    it("should only set the owner when adopting an existing database", () => {
+      const sql = engine.createDatabase("testdb", { Owner: "owner", IfNotExists: true }, true)
+      expect(sql).toEqual(["alter database testdb owner to owner"])
+    })
+
+    it("should do nothing when adopting an existing database without owner", () => {
+      const sql = engine.createDatabase("testdb", { IfNotExists: true }, true)
+      expect(sql).toEqual([])
+    })
+
+    it("should create the database when ifNotExists is set but it is missing", () => {
+      const sql = engine.createDatabase("testdb", { IfNotExists: true }, false)
+      expect(sql).toContain("create database testdb")
+    })
+  })
+
+  describe("Role with ifNotExists", () => {
+    it("should create an IAM role only when missing, and grant rds_iam either way", async () => {
+      const sql = await engine.createRole("iamrole", { EnableIamAuth: true, IfNotExists: true })
+      expect(sql[0]).toBe("start transaction")
+      expect(sql[1]).toContain(
+        "IF NOT EXISTS (select from pg_catalog.pg_roles where rolname = 'iamrole')"
+      )
+      expect(sql[1]).toContain("create role iamrole with login;")
+      expect(sql[1]).toContain("alter role iamrole with login;")
+      expect(sql).toContain("grant rds_iam to iamrole")
+      expect(sql[sql.length - 1]).toBe("commit")
+    })
+
+    it("should give an adopted password role the secret's password", async () => {
+      const withPassword = engine as unknown as { getPassword: (arn: string) => Promise<string> }
+      jest.spyOn(withPassword, "getPassword").mockResolvedValue("p'w$$d")
+      const sql = await engine.createRole("pwrole", {
+        PasswordArn: "arn:aws:secretsmanager:region:account:secret:name",
+        IfNotExists: true,
+      })
+      expect(sql[1]).toMatch(/^DO \$cdk_rds_sql\$/)
+      expect(sql[1]).toContain("create role pwrole with login password 'p''w$$d';")
+      expect(sql[1]).toContain("alter role pwrole with login password 'p''w$$d';")
+      expect(sql[1]).toMatch(/END\$cdk_rds_sql\$;$/)
+    })
+
+    it("should create the role unconditionally without ifNotExists", async () => {
+      const sql = await engine.createRole("iamrole", { EnableIamAuth: true })
+      expect(sql).toEqual([
+        "start transaction",
+        "create role iamrole with login",
+        "grant rds_iam to iamrole",
+        "commit",
+      ])
+    })
   })
 
   describe("SQL", () => {
