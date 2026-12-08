@@ -567,7 +567,7 @@ Connecting to DSQL requires a couple of things:
      user: dbUser,
      database: dbName,
      password: authToken,
-     ssl: { rejectUnauthorized: false },
+     ssl: { rejectUnauthorized: true },
    })
 
    await client.connect()
