@@ -22,6 +22,9 @@ export interface RoleProps {
    */
   readonly passwordArn: string
 
+  /** Name of the generated SecureString when using SSM-only password storage. */
+  readonly passwordParameterName?: string
+
   /**
    * Optional database this user is expected to use.
    *
@@ -73,7 +76,9 @@ export class Role extends CustomResource {
         Resource: RdsSqlResource.ROLE,
         ResourceId: props.roleName,
         ...(props.provider.secret ? { SecretArn: props.provider.secret.secretArn } : {}),
-        PasswordArn: props.passwordArn,
+        ...(props.passwordParameterName
+          ? { PasswordParameterName: props.passwordParameterName }
+          : { PasswordArn: props.passwordArn }),
         DatabaseName: props.database ? props.database.databaseName : props.databaseName,
         EnableIamAuth: props.enableIamAuth,
         ...(props.maxUserConnections !== undefined

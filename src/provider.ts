@@ -70,7 +70,8 @@ export interface RdsSqlProps {
   readonly timeout?: Duration
 
   /**
-   * Log SQL statements. This includes passwords. Use only for debugging.
+   * Log SQL statements. This can include passwords from Secrets Manager.
+   * SQL that sets an SSM-only password is not logged. Use only for debugging.
    *
    * @default - false
    */

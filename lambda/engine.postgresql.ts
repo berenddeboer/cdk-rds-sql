@@ -1,3 +1,4 @@
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto"
 import * as fs from "fs"
 import { format as pgFormat } from "node-pg-format"
 import { Client, type ClientConfig } from "pg"
@@ -77,13 +78,9 @@ export class PostgresqlEngine extends AbstractEngine {
       adopt = pgFormat("alter role %I with login", resourceId)
     } else {
       // Create role with password authentication
-      if (!props?.PasswordArn) throw "No PasswordArn provided"
-      const password = await this.getPassword(props.PasswordArn)
-      if (!password) {
-        throw `Cannot parse password from ${props.PasswordArn}`
-      }
+      const password = await this.rolePasswordForSql(props)
       create = pgFormat("create role %I with login password %L", resourceId, password)
-      // An adopted role takes the password of the secret this resource manages.
+      // An adopted role takes the password this resource manages.
       adopt = pgFormat("alter role %I with login password %L", resourceId, password)
     }
 
@@ -144,23 +141,14 @@ END$$;`,
     if (props?.EnableIamAuth && !oldProps?.EnableIamAuth) {
       // Switching from password to IAM auth
       sql.push(pgFormat("grant rds_iam to %I", resourceId))
-    } else if (!props?.EnableIamAuth && oldProps?.EnableIamAuth) {
-      // Switching from IAM to password auth
-      sql.push(pgFormat("revoke rds_iam from %I", resourceId))
-      if (props?.PasswordArn) {
-        const password = await this.getPassword(props.PasswordArn)
-        if (!password) {
-          throw `Cannot parse password from ${props.PasswordArn}`
-        }
+    } else if (!props.EnableIamAuth) {
+      if (oldProps.EnableIamAuth) {
+        sql.push(pgFormat("revoke rds_iam from %I", resourceId))
+      }
+      if (props.PasswordArn || props.PasswordParameterName) {
+        const password = await this.rolePasswordForSql(props)
         sql.push(pgFormat("alter role %I with password %L", resourceId, password))
       }
-    } else if (!props?.EnableIamAuth && props?.PasswordArn) {
-      // Update password for password auth
-      const password = await this.getPassword(props.PasswordArn)
-      if (!password) {
-        throw `Cannot parse password from ${props.PasswordArn}`
-      }
-      sql.push(pgFormat("alter role %I with password %L", resourceId, password))
     }
 
     // Check if database name has changed
@@ -313,9 +301,13 @@ END$$;`,
     }
   }
 
-  async executeSQL(sql: string | string[], config: EngineConnectionConfig): Promise<any> {
+  async executeSQL(
+    sql: string | string[],
+    config: EngineConnectionConfig,
+    sensitive = false
+  ): Promise<any> {
     const params = this.clientParams(config)
-    this.log("Executing SQL", sql)
+    if (!sensitive) this.log("Executing SQL", sql)
 
     const pg_client = new Client(params)
     await pg_client.connect()
@@ -332,6 +324,11 @@ END$$;`,
     } finally {
       await pg_client.end()
     }
+  }
+
+  private async rolePasswordForSql(props: EngineRoleProperties): Promise<string> {
+    const password = await this.getRolePassword(props)
+    return props.PasswordParameterName ? scramVerifier(password) : password
   }
 
   private clientParams(config: EngineConnectionConfig): ClientConfig {
@@ -360,4 +357,16 @@ END$$;`,
     )
     return params
   }
+}
+
+// PostgreSQL accepts a SCRAM verifier in CREATE/ALTER ROLE. This keeps the
+// generated ASCII password out of server-side statement and error logs.
+function scramVerifier(password: string): string {
+  const iterations = 4096
+  const salt = randomBytes(16)
+  const salted = pbkdf2Sync(password, salt, iterations, 32, "sha256")
+  const clientKey = createHmac("sha256", salted).update("Client Key").digest()
+  const storedKey = createHash("sha256").update(clientKey).digest("base64")
+  const serverKey = createHmac("sha256", salted).update("Server Key").digest("base64")
+  return `SCRAM-SHA-256$${iterations}:${salt.toString("base64")}$${storedKey}:${serverKey}`
 }

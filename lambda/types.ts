@@ -11,6 +11,7 @@ export interface EngineDatabaseProperties {
 
 export interface EngineRoleProperties {
   readonly PasswordArn?: string
+  readonly PasswordParameterName?: string
   readonly DatabaseName?: string
   readonly EnableIamAuth?: boolean
   readonly MaxUserConnections?: number
@@ -52,6 +53,7 @@ export interface DatabaseProperties
 export interface RoleProperties extends CommonProperties {
   readonly Resource: RdsSqlResource.ROLE
   readonly PasswordArn?: string
+  readonly PasswordParameterName?: string
   readonly DatabaseName?: string
   readonly EnableIamAuth?: string // CloudFormation passes boolean as string
   /** CloudFormation may pass the number as a string. */
@@ -81,6 +83,11 @@ export interface ParameterPasswordProperties extends CommonProperties {
   readonly SyncTrigger?: Record<string, unknown>
 }
 
+export interface GeneratedPasswordProperties extends CommonProperties {
+  readonly Resource: RdsSqlResource.GENERATED_PASSWORD
+  readonly ParameterName: string
+}
+
 // Union type of all resource properties
 export type ResourceProperties =
   | DatabaseProperties
@@ -89,6 +96,7 @@ export type ResourceProperties =
   | SqlProperties
   | IamGrantProperties
   | ParameterPasswordProperties
+  | GeneratedPasswordProperties
 
 // Custom resource response interface
 export interface CustomResourceResponse {
