@@ -6,7 +6,7 @@ import { type ISecret, Secret } from "aws-cdk-lib/aws-secretsmanager"
 import * as ssm from "aws-cdk-lib/aws-ssm"
 import { Construct } from "constructs"
 import type { IDatabase } from "./database"
-import { RdsSqlResource } from "./enum"
+import { GENERATED_PASSWORD_OWNER_TAG, RdsSqlResource } from "./enum"
 import { DatabaseEngine, type IProvider } from "./provider"
 import { Role as CustomResourceRole } from "./role.custom-resource"
 
@@ -66,11 +66,20 @@ export interface RoleProps {
    *  you have your parameter names slash separated.
    *
    * The password parameter is refreshed when CloudFormation updates the
-   * generated secret resource.
+   * generated secret resource, unless `passwordStore` is `"ssm"`.
    *
    * @default - credentials are only stored in Secrets Manager
    */
   readonly parameterPrefix?: string
+
+  /**
+   * Generate and store the role password only in SSM Parameter Store.
+   * Requires `parameterPrefix` and password authentication on PostgreSQL,
+   * MySQL, or MariaDB. Uses the default Systems Manager KMS key.
+   *
+   * @default - store the password in Secrets Manager
+   */
+  readonly passwordStore?: string
 
   /**
    * Enable IAM authentication for this role.
@@ -199,13 +208,35 @@ export class Role extends Construct {
    * This is only available when:
    * - The provider is not a DSQL cluster (DSQL uses IAM authentication)
    * - `enableIamAuth` is not set to `true`
+   * - `passwordStore` is not `"ssm"`
    *
    * When using IAM authentication, no secret is created as the password
    * is generated dynamically using IAM credentials.
    */
   public readonly secret?: ISecret
 
+  /**
+   * The SecureString parameter reference when `passwordStore` is `"ssm"`.
+   * Use its name for runtime lookups and `grantRead` to grant access.
+   */
+  public readonly passwordParameter?: ssm.IStringParameter
+
   constructor(scope: Construct, id: string, props: RoleProps) {
+    const useSsm = props.passwordStore === "ssm"
+    if (props.passwordStore !== undefined && !useSsm) {
+      throw new Error('passwordStore must be "ssm" when specified')
+    }
+    if (useSsm) {
+      if (props.provider.engine === DatabaseEngine.DSQL) {
+        throw new Error('passwordStore "ssm" is not supported for DSQL roles')
+      }
+      if (props.enableIamAuth) {
+        throw new Error('passwordStore "ssm" cannot be combined with enableIamAuth')
+      }
+      if (!props.parameterPrefix) {
+        throw new Error('passwordStore "ssm" requires parameterPrefix')
+      }
+    }
     if (props.maxUserConnections !== undefined) {
       if (props.provider.engine !== DatabaseEngine.MYSQL) {
         throw new Error("maxUserConnections is only supported for MySQL/MariaDB roles")
@@ -234,6 +265,7 @@ export class Role extends Construct {
     const useIamAuth = props.enableIamAuth || props.provider.engine === DatabaseEngine.DSQL
     let passwordSyncTrigger: Record<string, unknown> | undefined
     let passwordSecret: Secret | undefined
+    let passwordParameterName: string | undefined
 
     // For non-DSQL providers, we need cluster info for secrets and/or parameters
     if (props.provider.engine !== DatabaseEngine.DSQL) {
@@ -263,7 +295,7 @@ export class Role extends Construct {
 
       const databaseName = props.database ? props.database.databaseName : props.databaseName
       // Create secret only for password auth (not IAM auth)
-      if (!useIamAuth) {
+      if (!useIamAuth && !useSsm) {
         const identifierKey = isCluster ? "dbClusterIdentifier" : "dbInstanceIdentifier"
         const secretTemplate = {
           [identifierKey]: identifier,
@@ -315,13 +347,26 @@ export class Role extends Construct {
           provider: props.provider,
           paramData,
         })
+        if (useSsm) {
+          const name = `${props.parameterPrefix}password`
+          this.passwordParameter = ssm.StringParameter.fromSecureStringParameterAttributes(
+            this,
+            "PasswordParameterReference",
+            { parameterName: name }
+          )
+          passwordParameterName = this.createGeneratedPassword(
+            props.provider,
+            this.passwordParameter
+          )
+        }
       }
     }
 
     const role = new CustomResourceRole(this, "PostgresRole", {
       provider: props.provider,
       roleName: props.roleName,
-      passwordArn: useIamAuth ? "" : this.secret!.secretArn,
+      passwordArn: this.secret?.secretArn ?? "",
+      passwordParameterName,
       database: props.database,
       databaseName: props.databaseName,
       enableIamAuth: useIamAuth,
@@ -339,5 +384,42 @@ export class Role extends Construct {
     }
 
     this.roleName = props.roleName
+  }
+
+  private createGeneratedPassword(provider: IProvider, parameter: ssm.IStringParameter): string {
+    const resource = new CustomResource(this, "GeneratedPassword", {
+      serviceToken: provider.serviceToken,
+      properties: {
+        Resource: RdsSqlResource.GENERATED_PASSWORD,
+        ParameterName: parameter.parameterName,
+      },
+    })
+    resource.node.addDependency(provider)
+    // A dedicated policy stays attached until CloudFormation deletes the password
+    // resource, including when rolling back an IAM-to-SSM update.
+    if (provider.handler.role) {
+      const policy = new iam.Policy(this, "GeneratedPasswordPolicy", {
+        roles: [provider.handler.role],
+        statements: [
+          new iam.PolicyStatement({
+            actions: [
+              "ssm:PutParameter",
+              "ssm:AddTagsToResource",
+              "ssm:ListTagsForResource",
+              "ssm:GetParameter",
+            ],
+            resources: [parameter.parameterArn],
+          }),
+          new iam.PolicyStatement({
+            actions: ["ssm:DeleteParameter"],
+            resources: [parameter.parameterArn],
+            conditions: { Null: { [`aws:ResourceTag/${GENERATED_PASSWORD_OWNER_TAG}`]: "false" } },
+          }),
+        ],
+      })
+      resource.node.addDependency(policy)
+    }
+    // Ref resolves to the name only after the provider successfully stores it.
+    return resource.ref
   }
 }

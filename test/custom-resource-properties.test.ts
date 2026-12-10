@@ -205,6 +205,80 @@ describe("Custom Resource Properties", () => {
         },
       })
       expect(Object.keys(passwordParams)).toHaveLength(0)
+      template.resourcePropertiesCountIs(
+        "AWS::CloudFormation::CustomResource",
+        { Resource: "generated_password" },
+        0
+      )
+    })
+
+    test("SSM-only role uses a grantable parameter and waits for it before running SQL", () => {
+      const role = new Role(stack, "TestRole", {
+        provider,
+        roleName: "test_role",
+        databaseName: "test_db",
+        passwordStore: "ssm",
+        parameterPrefix: "/my-app/",
+      })
+      const consumer = new cdk.aws_iam.Role(stack, "Consumer", {
+        assumedBy: new cdk.aws_iam.ServicePrincipal("lambda.amazonaws.com"),
+      })
+      expect(role.secret).toBeUndefined()
+      expect(role.passwordParameter?.parameterName).toBe("/my-app/password")
+      expect(role.passwordParameter?.grantRead(consumer).success).toBe(true)
+
+      const template = Template.fromStack(stack)
+      template.resourceCountIs("AWS::SecretsManager::Secret", 1) // Provider admin only.
+      template.resourcePropertiesCountIs("AWS::SSM::Parameter", { Name: "/my-app/password" }, 0)
+      template.resourcePropertiesCountIs(
+        "AWS::CloudFormation::CustomResource",
+        { Resource: "parameter_password" },
+        0
+      )
+      const password = template.getResourceId("AWS::CloudFormation::CustomResource", {
+        Properties: { Resource: "generated_password", ParameterName: "/my-app/password" },
+      })
+      const policy = template.getResourceId("AWS::IAM::Policy", {
+        Properties: {
+          PolicyDocument: {
+            Statement: Match.arrayWith([
+              Match.objectLike({
+                Action: Match.arrayWith(["ssm:PutParameter", "ssm:GetParameter"]),
+              }),
+            ]),
+          },
+        },
+      })
+      template.hasResource("AWS::CloudFormation::CustomResource", {
+        DependsOn: Match.arrayWith([policy]),
+        Properties: { Resource: "generated_password" },
+      })
+      template.hasResourceProperties("AWS::CloudFormation::CustomResource", {
+        Resource: "role",
+        ResourceId: "test_role",
+        PasswordArn: Match.absent(),
+        PasswordParameterName: { Ref: password },
+      })
+    })
+
+    test.each([
+      [{ passwordStore: "other", parameterPrefix: "/my-app/" }, 'must be "ssm" when specified'],
+      [{}, "requires parameterPrefix"],
+      [
+        { parameterPrefix: "/my-app/", enableIamAuth: true },
+        "cannot be combined with enableIamAuth",
+      ],
+    ])("rejects invalid SSM password settings: %j", (settings, message) => {
+      expect(
+        () =>
+          new Role(stack, "InvalidSsmRole", {
+            provider,
+            roleName: "test_role",
+            databaseName: "test_db",
+            passwordStore: "ssm",
+            ...settings,
+          })
+      ).toThrow(message)
     })
 
     test("role without database name", () => {
@@ -663,6 +737,18 @@ describe("Custom Resource Properties", () => {
           ifNotExists: true,
         })
       }).toThrow("ifNotExists is not supported for DSQL roles")
+    })
+
+    test("DSQL role rejects SSM password storage", () => {
+      expect(
+        () =>
+          new Role(dsqlStack, "SsmDsqlRole", {
+            provider: dsqlProvider,
+            roleName: "dsql_role",
+            passwordStore: "ssm",
+            parameterPrefix: "/my-app/",
+          })
+      ).toThrow('passwordStore "ssm" is not supported for DSQL roles')
     })
 
     test("DSQL role creation does not include SecretArn", () => {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import * as fs from "fs"
 import { AbstractEngine, type EngineConnectionConfig } from "./engine.abstract"
 import { quoteMysqlIdentifier, quoteMysqlString } from "./mysql-quote"
@@ -15,6 +16,7 @@ export class MysqlEngine extends AbstractEngine {
    * connection. Production replaces this from @@SESSION.sql_mode.
    */
   private sqlMode = ""
+  private isMariaDb = false
 
   /** Visible to tests. Production sets this from the live session in prepare(). */
   setSqlMode(sqlMode: string): void {
@@ -24,8 +26,12 @@ export class MysqlEngine extends AbstractEngine {
   override async prepare(config: EngineConnectionConfig): Promise<void> {
     const connection = await this.openConnection(config)
     try {
-      const [rows] = await connection.query("SELECT @@SESSION.sql_mode AS sqlMode")
-      this.sqlMode = readSqlMode(rows)
+      const [rows] = await connection.query(
+        "SELECT @@SESSION.sql_mode AS sqlMode, VERSION() AS version"
+      )
+      const session = readSession(rows)
+      this.sqlMode = session.sqlMode
+      this.isMariaDb = session.version.includes("MariaDB")
       this.log(`MySQL session sql_mode is ${this.sqlMode === "" ? "(empty)" : this.sqlMode}`)
     } finally {
       await connection.end()
@@ -59,11 +65,8 @@ export class MysqlEngine extends AbstractEngine {
       sql.push(this.iamUser(resourceId, true))
     } else {
       // Create user with password authentication
-      if (!props.PasswordArn) throw new Error("No PasswordArn provided")
-      const password = await this.getPassword(props.PasswordArn)
-      if (!password) throw `Cannot parse password from ${props.PasswordArn}`
-
-      sql.push(this.passwordUser(resourceId, password, true))
+      const password = await this.getRolePassword(props)
+      sql.push(this.passwordUser(resourceId, password, true, !!props.PasswordParameterName))
     }
 
     if (props.DatabaseName) {
@@ -89,12 +92,10 @@ export class MysqlEngine extends AbstractEngine {
       if (props.EnableIamAuth) {
         // Create new user with IAM auth
         sql.push(this.iamUser(resourceId, true))
-      } else if (props?.PasswordArn) {
+      } else if (props.PasswordArn || props.PasswordParameterName) {
         // Create new user with password auth
-        const password = await this.getPassword(props.PasswordArn)
-        if (!password) throw `Cannot parse password from ${props.PasswordArn}`
-
-        sql.push(this.passwordUser(resourceId, password, true))
+        const password = await this.getRolePassword(props)
+        sql.push(this.passwordUser(resourceId, password, true, !!props.PasswordParameterName))
       } else {
         // If no password is provided, create user with a random password then expire it
         sql.push(`CREATE USER IF NOT EXISTS ${this.account(resourceId)} IDENTIFIED BY UUID()`)
@@ -105,22 +106,35 @@ export class MysqlEngine extends AbstractEngine {
       sql.push(`DROP USER IF EXISTS ${this.account(oldResourceId)}`)
     } else {
       // Handle authentication method changes for existing user
-      if (props?.EnableIamAuth && !oldProps?.EnableIamAuth) {
+      if (props.EnableIamAuth && !oldProps.EnableIamAuth && oldProps.PasswordParameterName) {
+        // Rollback of an SSM cutover must also keep the existing grants and limits.
+        sql.push(
+          `ALTER USER ${this.account(resourceId)} IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'`
+        )
+      } else if (props.EnableIamAuth && !oldProps.EnableIamAuth) {
         // Switching from password to IAM auth - need to recreate user
         sql.push(`DROP USER IF EXISTS ${this.account(resourceId)}`)
         sql.push(this.iamUser(resourceId, false))
-      } else if (!props?.EnableIamAuth && oldProps?.EnableIamAuth) {
+      } else if (!props.EnableIamAuth && props.PasswordParameterName) {
+        const password = await this.getRolePassword(props)
+        if (
+          oldProps.EnableIamAuth ||
+          oldProps.PasswordParameterName !== props.PasswordParameterName
+        ) {
+          sql.push(
+            `ALTER USER ${this.account(resourceId)} ${this.passwordAuthentication(password, true)}`
+          )
+        }
+      } else if (!props.EnableIamAuth && oldProps.EnableIamAuth) {
         // Switching from IAM to password auth - need to recreate user
         sql.push(`DROP USER IF EXISTS ${this.account(resourceId)}`)
         if (props?.PasswordArn) {
-          const password = await this.getPassword(props.PasswordArn)
-          if (!password) throw `Cannot parse password from ${props.PasswordArn}`
+          const password = await this.getRolePassword(props)
           sql.push(this.passwordUser(resourceId, password, false))
         }
       } else if (!props?.EnableIamAuth && props?.PasswordArn) {
         // Just update the password for password auth
-        const password = await this.getPassword(props.PasswordArn)
-        if (!password) throw `Cannot parse password from ${props.PasswordArn}`
+        const password = await this.getRolePassword(props)
         sql.push(`ALTER USER ${this.account(resourceId)} IDENTIFIED BY ${this.literal(password)}`)
       }
     }
@@ -206,7 +220,11 @@ export class MysqlEngine extends AbstractEngine {
     throw new Error("IAM grants are only supported with DSQL clusters")
   }
 
-  async executeSQL(sql: string | string[], config: EngineConnectionConfig): Promise<any> {
+  async executeSQL(
+    sql: string | string[],
+    config: EngineConnectionConfig,
+    sensitive = false
+  ): Promise<any> {
     const isSslEnabled = process.env.SSL ? JSON.parse(process.env.SSL) : true
     const connection = await this.openConnection(config)
 
@@ -215,7 +233,7 @@ export class MysqlEngine extends AbstractEngine {
         isSslEnabled ? " using a secure connection" : ""
       }, database ${config.database} as ${config.user}`
     )
-    this.log("Executing SQL", sql)
+    if (!sensitive) this.log("Executing SQL", sql)
 
     try {
       if (typeof sql === "string") {
@@ -243,10 +261,24 @@ export class MysqlEngine extends AbstractEngine {
     return `CREATE USER ${exists}${account} IDENTIFIED WITH AWSAuthenticationPlugin as 'RDS'`
   }
 
-  private passwordUser(user: string, password: string, ifNotExists: boolean): string {
+  private passwordUser(
+    user: string,
+    password: string,
+    ifNotExists: boolean,
+    generated = false
+  ): string {
     const exists = ifNotExists ? "IF NOT EXISTS " : ""
     const account = this.account(user)
-    return `CREATE USER ${exists}${account} IDENTIFIED BY ${this.literal(password)}`
+    return `CREATE USER ${exists}${account} ${this.passwordAuthentication(password, generated)}`
+  }
+
+  private passwordAuthentication(password: string, generated: boolean): string {
+    // MySQL's IDENTIFIED BY selects the server's default password plugin.
+    // For generated passwords, select MariaDB's native password plugin explicitly.
+    if (generated && this.isMariaDb) {
+      return `IDENTIFIED VIA mysql_native_password USING ${this.literal(nativePasswordHash(password))}`
+    }
+    return `IDENTIFIED BY ${this.literal(password)}`
   }
 
   private grantDatabase(databaseName: string, user: string): string {
@@ -308,19 +340,27 @@ function appendMaxUserConnections(
   sql.push(`ALTER USER ${account} WITH MAX_USER_CONNECTIONS ${maxUserConnections}`)
 }
 
-function readSqlMode(rows: unknown): string {
+function readSession(rows: unknown): { sqlMode: string; version: string } {
   if (!Array.isArray(rows) || rows.length !== 1) {
     throw new Error("MySQL did not return a session sql_mode")
   }
   const row: unknown = rows[0]
-  if (!isSqlModeRow(row)) {
-    throw new Error("MySQL did not return a session sql_mode")
+  if (
+    typeof row !== "object" ||
+    row === null ||
+    !("sqlMode" in row) ||
+    typeof row.sqlMode !== "string" ||
+    !("version" in row) ||
+    typeof row.version !== "string"
+  ) {
+    throw new Error("MySQL did not return a session sql_mode and version")
   }
-  return row.sqlMode
+  return { sqlMode: row.sqlMode, version: row.version }
 }
 
-function isSqlModeRow(row: unknown): row is { sqlMode: string } {
-  return (
-    typeof row === "object" && row !== null && "sqlMode" in row && typeof row.sqlMode === "string"
-  )
+// MariaDB accepts the native verifier directly, so the cleartext need not be
+// included in a statement that the server might log.
+function nativePasswordHash(password: string): string {
+  const firstHash = createHash("sha1").update(password).digest()
+  return `*${createHash("sha1").update(firstHash).digest("hex").toUpperCase()}`
 }

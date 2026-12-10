@@ -282,6 +282,20 @@ describe("MySQL Engine", () => {
         expect(sql[2]).toContain("GRANT ALL PRIVILEGES ON `testdb`.* TO 'switchuser'@'%'")
         expect(sql[3]).toBe("FLUSH PRIVILEGES")
       })
+
+      it("restores IAM authentication in place when rolling back an SSM cutover", async () => {
+        const sql = await engine.updateRole(
+          "switchuser",
+          "switchuser",
+          { EnableIamAuth: true },
+          { PasswordParameterName: "/app/password" }
+        )
+
+        expect(sql).toEqual([
+          "ALTER USER 'switchuser'@'%' IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'",
+          "FLUSH PRIVILEGES",
+        ])
+      })
     })
   })
 

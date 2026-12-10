@@ -56,6 +56,22 @@ describe("Handler CloudFormation Property Conversion", () => {
     })
   })
 
+  it("does not return driver errors containing SSM password SQL", async () => {
+    mockMysqlEngine.createRole.mockResolvedValue([
+      "ALTER USER application IDENTIFIED BY 'password'",
+    ])
+    mockMysqlEngine.executeSQL.mockRejectedValue(new Error("Failed SQL containing 'password'"))
+
+    await expect(
+      handler(createRequest("role", "application", { PasswordParameterName: "/app/password" }))
+    ).rejects.toThrow(/^Database rejected the SSM password role operation for application$/)
+    expect(mockMysqlEngine.executeSQL).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.any(Object),
+      true
+    )
+  })
+
   describe("EnableIamAuth property conversion", () => {
     it("should convert string 'false' to boolean false", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])

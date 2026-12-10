@@ -20,6 +20,7 @@ import { backOff } from "exponential-backoff"
 import { RdsSqlResource } from "../src/enum"
 import type { EngineConnectionConfig } from "./engine.abstract"
 import { EngineFactory } from "./engine.factory"
+import { manageGeneratedPassword } from "./generated-password"
 import { readRolePasswordSecret } from "./role-password-secret"
 import type {
   CustomResourceResponse,
@@ -120,6 +121,13 @@ export const handler = async (
   if (!Object.values(RdsSqlResource).includes(resource)) {
     throw `Resource type '${resource}' not recognised.`
   }
+  if (props.Resource === RdsSqlResource.GENERATED_PASSWORD) {
+    return manageGeneratedPassword(event, props)
+  }
+  const sensitiveSql =
+    props.Resource === RdsSqlResource.ROLE &&
+    !!props.PasswordParameterName &&
+    requestType !== "Delete"
   // Check if we're dealing with DSQL based on environment variables
   const dsqlEndpoint = process.env.DSQL_ENDPOINT
   const dsqlPort = process.env.DSQL_PORT
@@ -325,15 +333,20 @@ export const handler = async (
   if (sql) {
     try {
       await backOff(
-        async () => {
-          return dbEngine.executeSQL(sql as string | string[], config)
-        },
+        () =>
+          sensitiveSql
+            ? dbEngine.executeSQL(sql as string | string[], config, true)
+            : dbEngine.executeSQL(sql as string | string[], config),
         {
-          retry: errorFilter,
+          retry: sensitiveSql ? isConcurrentTupleChange : errorFilter,
           numOfAttempts: maxAttempts,
         }
       )
     } catch (error) {
+      if (sensitiveSql) {
+        // Driver errors can include the full SQL, including its password.
+        throw new Error(`Database rejected the SSM password role operation for ${resourceId}`)
+      }
       log("Error executing SQL: %o", error)
       throw error
     }
@@ -362,10 +375,10 @@ export const handler = async (
 }
 
 // Custom error filter, mainly to retry role creation.
-const errorFilter = (error: any, nextAttemptNumber: number) => {
+const errorFilter = (error: unknown, nextAttemptNumber: number) => {
   // Retry only if the error message includes "tuple concurrently"
   // This will cover concurrent updates and deletes
-  const willRetry = error.message && error.message.includes("tuple concurrently")
+  const willRetry = isConcurrentTupleChange(error)
   log(
     "Encountered an error on attempt %d/%d retry=%s error=[%o]",
     nextAttemptNumber - 1,
@@ -374,6 +387,10 @@ const errorFilter = (error: any, nextAttemptNumber: number) => {
     error
   )
   return willRetry
+}
+
+function isConcurrentTupleChange(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("tuple concurrently")
 }
 
 /**

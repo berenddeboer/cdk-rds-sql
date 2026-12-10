@@ -1,5 +1,6 @@
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
 import type { ConnectionOptions } from "tls"
+import { readGeneratedPassword } from "./generated-password"
 import { readRolePasswordSecret } from "./role-password-secret"
 import type {
   EngineDatabaseProperties,
@@ -94,7 +95,19 @@ export abstract class AbstractEngine {
     return false
   }
 
-  abstract executeSQL(sql: string | string[], config: EngineConnectionConfig): Promise<any>
+  abstract executeSQL(
+    sql: string | string[],
+    config: EngineConnectionConfig,
+    sensitive?: boolean
+  ): Promise<any>
+
+  protected async getRolePassword(props: EngineRoleProperties): Promise<string> {
+    if (props.PasswordParameterName) return readGeneratedPassword(props.PasswordParameterName)
+    if (!props.PasswordArn) throw new Error("No PasswordArn provided")
+    const password = await this.getPassword(props.PasswordArn)
+    if (!password) throw new Error(`Cannot parse password from ${props.PasswordArn}`)
+    return password
+  }
 
   /**
    * Parse the password field from the secret, if present.
