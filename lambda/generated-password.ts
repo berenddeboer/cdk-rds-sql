@@ -39,6 +39,7 @@ async function checkOwner(name: string, owner: string): Promise<"owned" | "missi
       ? "owned"
       : "other"
   } catch (error) {
+    // ListTagsForResource reports a nonexistent parameter as InvalidResourceId.
     if (hasErrorName(error, "InvalidResourceId")) return "missing"
     throw new Error(`Cannot check ownership of SSM password parameter ${name}`)
   }

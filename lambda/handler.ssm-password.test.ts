@@ -94,13 +94,16 @@ test("retrying a successful write and updating the password resource preserve it
   await expect(handler(updatePassword)).rejects.toThrow(`password parameter ${name} is missing`)
 })
 
-test("a collision with another generated resource is neither adopted nor deleted", async () => {
-  await handler({ ...createPassword, StackId: "other-stack" })
-  const original = stored
-  await expect(handler(createPassword)).rejects.toThrow("already exists and is not owned")
-  await handler(deletePassword)
-  expect(stored).toEqual(original)
-})
+test.each([{ StackId: "other-stack" }, { LogicalResourceId: "OtherRoleGeneratedPassword" }])(
+  "a collision with a different owner (%j) is neither adopted nor deleted",
+  async (identity) => {
+    await handler({ ...createPassword, ...identity })
+    const original = stored
+    await expect(handler(createPassword)).rejects.toThrow("already exists and is not owned")
+    await handler(deletePassword)
+    expect(stored).toEqual(original)
+  }
+)
 
 test("a collision with the legacy mirror is neither adopted nor deleted", async () => {
   const mirror = {
@@ -112,6 +115,28 @@ test("a collision with the legacy mirror is neither adopted nor deleted", async 
   await expect(handler(createPassword)).rejects.toThrow("already exists and is not owned")
   await handler(deletePassword)
   expect(stored).toEqual(mirror)
+})
+
+test("delete fails closed if the provider cannot read ownership tags", async () => {
+  await handler(createPassword)
+  const original = stored
+  jest.useFakeTimers()
+  try {
+    sendSsm.mockClear().mockImplementation(async () => {
+      throw { name: "AccessDeniedException" }
+    })
+    const deletion = expect(handler(deletePassword)).rejects.toThrow(
+      `Cannot check ownership of SSM password parameter ${name}`
+    )
+    await jest.runAllTimersAsync()
+    await deletion
+    expect(
+      sendSsm.mock.calls.every(([command]) => command instanceof ListTagsForResourceCommand)
+    ).toBe(true)
+    expect(stored).toEqual(original)
+  } finally {
+    jest.useRealTimers()
+  }
 })
 
 const admin = { user: "root", password: "admin-password", database: "application_db" }
