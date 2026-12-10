@@ -145,7 +145,14 @@ END$$;`,
       if (oldProps.EnableIamAuth) {
         sql.push(pgFormat("revoke rds_iam from %I", resourceId))
       }
-      if (props.PasswordArn || props.PasswordParameterName) {
+      if (
+        props.PasswordParameterName &&
+        props.PasswordParameterName === oldProps.PasswordParameterName &&
+        !oldProps.EnableIamAuth
+      ) {
+        // Check that the managed parameter still exists without rewriting its verifier.
+        await this.getRolePassword(props)
+      } else if (props.PasswordArn || props.PasswordParameterName) {
         const password = await this.rolePasswordForSql(props)
         sql.push(pgFormat("alter role %I with password %L", resourceId, password))
       }

@@ -262,6 +262,7 @@ describe("Custom Resource Properties", () => {
     })
 
     test.each([
+      [{ passwordStore: "other", parameterPrefix: "/my-app/" }, 'must be "ssm" when specified'],
       [{}, "requires parameterPrefix"],
       [
         { parameterPrefix: "/my-app/", enableIamAuth: true },

@@ -286,11 +286,12 @@ const role = new Role(this, "AppRole", {
 })
 ```
 
-Keep the prefix stable and use a path without an existing password parameter
-or Secrets Manager mirror. The provider writes `/my-app/password` once and
-reuses it on subsequent deployments. `role.passwordParameter` exposes its
-name and `grantRead`; the application reads the value at runtime. Other
-connection metadata continues to use the same prefix layout.
+Changing `parameterPrefix` on an existing SSM-only role fails the stack
+update. Use a path without an existing password parameter or Secrets Manager
+mirror. The provider writes `/my-app/password` once and reuses it on
+subsequent deployments. `role.passwordParameter` exposes its name and
+`grantRead`; the application reads the value at runtime. Other connection
+metadata continues to use the same prefix layout.
 
 Ownership is tied to the stack and the password resource's logical ID.
 Moving or renaming the role construct can change that ID; a replacement
@@ -302,6 +303,11 @@ Keep the provider's SSM permissions and network access in place through
 stack deletion. If the provider cannot check ownership or delete its
 parameter, cleanup fails and CloudFormation can report `DELETE_FAILED`.
 Restore access before retrying the deletion.
+
+On MySQL, the provider suppresses logging of the statement that sets the
+password. MySQL normally redacts passwords from those statements in its
+query log. Keep raw statement logging disabled on the server to preserve
+that redaction.
 
 **Bref:** Install `bref/secrets-loader` (`composer require bref/secrets-loader`)
 and set `DB_PASSWORD=bref-ssm:/my-app/password` on the function. Grant its

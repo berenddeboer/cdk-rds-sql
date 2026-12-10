@@ -154,20 +154,23 @@ function mockAdminSecret(engine: string, host: string, port: number, user: strin
   }))
 }
 
+const ssmRoleUpdate = updateRequest(RdsSqlResource.ROLE, username, username, {
+  EnableIamAuth: "false",
+  PasswordParameterName: name,
+})
+const unrelatedRoleUpdate = {
+  ...ssmRoleUpdate,
+  ResourceProperties: { ...ssmRoleUpdate.ResourceProperties, IfNotExists: "true" },
+  OldResourceProperties: ssmRoleUpdate.ResourceProperties,
+}
+
 async function cutOver() {
-  const update = updateRequest(RdsSqlResource.ROLE, username, username, {
-    EnableIamAuth: "false",
-    PasswordParameterName: name,
-  })
-  update.OldResourceProperties = { ...update.OldResourceProperties, EnableIamAuth: "true" }
+  const update = {
+    ...ssmRoleUpdate,
+    OldResourceProperties: { ...ssmRoleUpdate.OldResourceProperties, EnableIamAuth: "true" },
+  }
   expect(await handler(update)).toEqual({ PhysicalResourceId: username })
-  // Repeat the same update, then simulate a later unrelated role update.
   await handler(update)
-  await handler({
-    ...update,
-    ResourceProperties: { ...update.ResourceProperties, IfNotExists: "true" },
-    OldResourceProperties: update.ResourceProperties,
-  })
 }
 
 describe("fresh password connections after IAM cutover", () => {
@@ -211,6 +214,12 @@ describe("fresh password connections after IAM cutover", () => {
       const original = stored
       if (!original) throw new Error("Expected a generated password")
       await cutOver()
+
+      const verifierQuery = "SELECT rolpassword FROM pg_authid WHERE rolname = $1"
+      const beforeUpdate = await connection.query(verifierQuery, [username])
+      await handler(unrelatedRoleUpdate)
+      const afterUpdate = await connection.query(verifierQuery, [username])
+      expect(afterUpdate.rows[0].rolpassword === beforeUpdate.rows[0].rolpassword).toBe(true)
       expect(stored).toEqual(original)
       const result = await connection.query(
         "SELECT rolconnlimit, pg_has_role(rolname, 'rds_iam', 'MEMBER') AS iam FROM pg_roles WHERE rolname = 'application'"
@@ -226,11 +235,9 @@ describe("fresh password connections after IAM cutover", () => {
         await app.end()
       }
       await handler(deletePassword)
-      await expect(
-        handler(
-          updateRequest(RdsSqlResource.ROLE, username, username, { PasswordParameterName: name })
-        )
-      ).rejects.toThrow(`password parameter ${name} is missing`)
+      await expect(handler(unrelatedRoleUpdate)).rejects.toThrow(
+        `password parameter ${name} is missing`
+      )
     } finally {
       await connection.end()
     }
@@ -268,6 +275,7 @@ describe("fresh password connections after IAM cutover", () => {
         const original = stored
         if (!original) throw new Error("Expected a generated password")
         await cutOver()
+        await handler(unrelatedRoleUpdate)
         expect(stored).toEqual(original)
         const [limits] = await connection.query(
           "SELECT max_user_connections FROM mysql.user WHERE User = 'application'"
