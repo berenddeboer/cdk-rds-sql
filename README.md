@@ -163,7 +163,7 @@ value is a JSON like:
 ```
 
 You can access the secret via `role.secret`. See also
-[Troubleshoot role secret access](docs/credentials.md#troubleshoot-role-secret-access).
+[Troubleshoot role secret access](https://github.com/berenddeboer/cdk-rds-sql/blob/main/docs/credentials.md#troubleshoot-role-secret-access).
 
 Instead of `databaseName` you can also specify `database` to reference
 an existing database. The role will not be created until the database
@@ -320,7 +320,7 @@ permission to read it with decryption at runtime.
 The provider and your application both need network access to Systems Manager.
 In isolated subnets, use a Systems Manager interface VPC endpoint.
 
-See [Database credentials and connection troubleshooting](docs/credentials.md) for password
+See [Database credentials and connection troubleshooting](https://github.com/berenddeboer/cdk-rds-sql/blob/main/docs/credentials.md) for password
 lifecycle details, Lambda examples, and migration steps.
 
 ### Connection limit (MySQL/MariaDB)
@@ -648,11 +648,11 @@ const provider = new Provider(this, "Provider", {
 })
 ```
 
-See also [MySQL connections without TLS](docs/credentials.md#mysql-connections-without-tls).
+See also [MySQL connections without TLS](https://github.com/berenddeboer/cdk-rds-sql/blob/main/docs/credentials.md#mysql-connections-without-tls).
 
 # Working on this code
 
-See [CONTRIBUTION.md](CONTRIBUTION.md) for development and testing instructions.
+See [CONTRIBUTION.md](https://github.com/berenddeboer/cdk-rds-sql/blob/main/CONTRIBUTION.md) for development and testing instructions.
 
 # To do
 
