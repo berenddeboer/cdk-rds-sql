@@ -1,11 +1,17 @@
 import { MysqlEngine } from "./engine.mysql"
 import { quoteMysqlIdentifier, quoteMysqlString } from "./mysql-quote"
 
+class TestEngine extends MysqlEngine {
+  public override getPassword(arn: string): Promise<string | undefined> {
+    return super.getPassword(arn)
+  }
+}
+
 describe("MySQL Engine", () => {
-  let engine: MysqlEngine
+  let engine: TestEngine
 
   beforeEach(() => {
-    engine = new MysqlEngine()
+    engine = new TestEngine()
   })
 
   describe("Database", () => {
@@ -36,7 +42,7 @@ describe("MySQL Engine", () => {
 
     it("should generate correct SQL for renaming a role", async () => {
       // Mock getPassword implementation
-      jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+      jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
       const sql = await engine.updateRole(
         "newrole",
@@ -62,7 +68,7 @@ describe("MySQL Engine", () => {
 
     it("should generate SQL to revoke privileges on old database when database is changed", async () => {
       // Mock getPassword implementation
-      jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+      jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
       const oldProps = {
         DatabaseName: "olddb",
@@ -93,7 +99,7 @@ describe("MySQL Engine", () => {
 
     describe("max user connections", () => {
       it("should apply the connection limit when creating a password user", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         const sql = await engine.createRole("siteuser", {
           PasswordArn: "arn:aws:secretsmanager:region:account:secret:name",
@@ -123,7 +129,7 @@ describe("MySQL Engine", () => {
       })
 
       it("should not add a connection limit when the prop is unset", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         const sql = await engine.createRole("siteuser", {
           PasswordArn: "arn:aws:secretsmanager:region:account:secret:name",
@@ -133,7 +139,7 @@ describe("MySQL Engine", () => {
       })
 
       it("should apply a reduced connection limit on update", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         const sql = await engine.updateRole(
           "siteuser",
@@ -153,7 +159,7 @@ describe("MySQL Engine", () => {
       })
 
       it("should reapply the connection limit after a rename recreates the user", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         const sql = await engine.updateRole(
           "newuser",
@@ -174,7 +180,7 @@ describe("MySQL Engine", () => {
       })
 
       it("should not add a connection limit when updating a role without the prop", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         const sql = await engine.updateRole(
           "siteuser",
@@ -192,7 +198,7 @@ describe("MySQL Engine", () => {
       })
 
       it("should reject a negative connection limit", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         await expect(
           engine.createRole("siteuser", {
@@ -221,7 +227,7 @@ describe("MySQL Engine", () => {
       })
 
       it("should create user without IAM authentication", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         const props = {
           EnableIamAuth: false,
@@ -262,7 +268,7 @@ describe("MySQL Engine", () => {
       })
 
       it("should switch from IAM to password authentication", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("new-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("new-password")
 
         const oldProps = {
           EnableIamAuth: true,
@@ -306,7 +312,7 @@ describe("MySQL Engine", () => {
     const database = "db`tick"
 
     beforeEach(() => {
-      jest.spyOn(engine as any, "getPassword").mockResolvedValue(password)
+      jest.spyOn(engine, "getPassword").mockResolvedValue(password)
     })
 
     it("quotes identifiers by doubling backticks and does not depend on SQL mode", () => {

@@ -80,7 +80,7 @@ export class TestStack extends Stack {
     const provider = new Provider(this, "Provider", {
       vpc: vpc.vpc,
       cluster: cluster,
-      secret: cluster.secret!,
+      secret: cluster.secret,
       functionProps: {
         logGroup: new LogGroup(this, "ProviderLogGroup", {
           retention: RetentionDays.ONE_WEEK,
@@ -93,7 +93,7 @@ export class TestStack extends Stack {
 
     Database.fromDatabaseName(this, "DefaultDatabase", "example")
 
-    const is_postgress = !props.engine || props.engine.engineFamily !== "MYSQL"
+    const is_postgress = props.engine?.engineFamily !== "MYSQL"
 
     if (is_postgress) {
       new Schema(this, "Schema", {

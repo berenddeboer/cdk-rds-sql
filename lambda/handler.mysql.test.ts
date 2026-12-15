@@ -1,5 +1,10 @@
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
-import { createConnection } from "mysql2/promise"
+import {
+  type Connection,
+  type ConnectionOptions,
+  createConnection,
+  type RowDataPacket,
+} from "mysql2/promise"
 import { GenericContainer, type StartedTestContainer } from "testcontainers"
 import { handler } from "./handler"
 import { quoteMysqlIdentifier } from "./mysql-quote"
@@ -83,7 +88,7 @@ beforeEach(async () => {
 
   try {
     // Drop all databases except system ones and default
-    const [databases] = await connection.query(
+    const [databases] = await connection.query<(RowDataPacket & { SCHEMA_NAME: string })[]>(
       "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys', ?)",
       [DB_DEFAULT_DB]
     )
@@ -95,7 +100,7 @@ beforeEach(async () => {
     }
 
     // Drop all users except system ones
-    const [users] = await connection.query(
+    const [users] = await connection.query<(RowDataPacket & { User: string })[]>(
       "SELECT User FROM mysql.user WHERE User NOT IN ('mysql.sys', 'mysql.session', 'mysql.infoschema', 'root')"
     )
 
@@ -110,30 +115,43 @@ beforeEach(async () => {
 })
 
 // Helper functions for MySQL tests
-async function databaseExists(connection: any, dbName: string): Promise<boolean> {
-  const [rows] = await connection.query(
+async function databaseExists(connection: Connection, dbName: string): Promise<boolean> {
+  const [rows] = await connection.query<RowDataPacket[]>(
     "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?",
     [dbName]
   )
   return rows.length > 0
 }
 
-async function userExists(connection: any, username: string): Promise<boolean> {
-  const [rows] = await connection.query("SELECT User FROM mysql.user WHERE User = ?", [username])
+async function userExists(connection: Connection, username: string): Promise<boolean> {
+  const [rows] = await connection.query<RowDataPacket[]>(
+    "SELECT User FROM mysql.user WHERE User = ?",
+    [username]
+  )
   return rows.length > 0
 }
 
-async function tableExists(connection: any, dbName: string, tableName: string): Promise<boolean> {
-  const [rows] = await connection.query(
+async function tableExists(
+  connection: Connection,
+  dbName: string,
+  tableName: string
+): Promise<boolean> {
+  const [rows] = await connection.query<RowDataPacket[]>(
     "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
     [dbName, tableName]
   )
   return rows.length > 0
 }
 
-async function rowCount(connection: any, tableName: string): Promise<number> {
-  const [rows] = await connection.query(`SELECT COUNT(*) as count FROM ${tableName}`)
-  return rows[0].count
+async function rowCount(connection: Connection, tableName: string): Promise<number> {
+  const [rows] = await connection.query<(RowDataPacket & { count: number })[]>(
+    `SELECT COUNT(*) as count FROM ${tableName}`
+  )
+  const [row] = rows
+  if (!row) {
+    throw new Error("MySQL did not return a row count")
+  }
+  return row.count
 }
 
 const rolePasswords: Record<string, string> = {
@@ -153,10 +171,8 @@ function secretIdOf(command: unknown): string | undefined {
   return typeof secretId === "string" ? secretId : undefined
 }
 
-async function globalSqlMode(
-  connection: Awaited<ReturnType<typeof createConnection>>
-): Promise<string> {
-  const [rows] = await connection.query("SELECT @@GLOBAL.sql_mode AS sqlMode")
+async function globalSqlMode(connection: Connection): Promise<string> {
+  const [rows] = await connection.query<RowDataPacket[]>("SELECT @@GLOBAL.sql_mode AS sqlMode")
   if (!Array.isArray(rows) || rows.length !== 1) {
     throw new Error("MySQL did not return a global sql_mode")
   }
@@ -172,16 +188,17 @@ async function globalSqlMode(
   return row.sqlMode
 }
 
-async function newConnection(config?: any): Promise<any> {
-  const conn = await createConnection({
+function newConnection(
+  config?: Pick<ConnectionOptions, "database" | "user" | "password">
+): Promise<Connection> {
+  return createConnection({
     ssl: tls.ssl,
     host: mysqlHost,
     port: mysqlPort,
-    database: config && config.database ? config.database : DB_DEFAULT_DB,
-    user: config && config.user ? config.user : DB_MASTER_USERNAME,
-    password: config && config.password ? config.password : DB_MASTER_PASSWORD,
+    database: config?.database || DB_DEFAULT_DB,
+    user: config?.user || DB_MASTER_USERNAME,
+    password: config?.password || DB_MASTER_PASSWORD,
   })
-  return conn
 }
 
 test("database", async () => {
@@ -498,8 +515,10 @@ test("sql execution", async () => {
     await handler(update_sql)
 
     // Verify update happened
-    const [rows] = await connection.query("SELECT name FROM test_table WHERE id = 1")
-    expect(rows[0].name).toEqual("Updated")
+    const [rows] = await connection.query<RowDataPacket[]>(
+      "SELECT name FROM test_table WHERE id = 1"
+    )
+    expect(rows[0]?.name).toEqual("Updated")
 
     // Test rollback on delete
     const delete_sql = deleteRequest("sql", "dummy", {
@@ -509,8 +528,10 @@ test("sql execution", async () => {
     await handler(delete_sql)
 
     // Verify rollback executed
-    const [updated] = await connection.query("SELECT name FROM test_table WHERE id = 1")
-    expect(updated[0].name).toEqual("Rollback test")
+    const [updated] = await connection.query<RowDataPacket[]>(
+      "SELECT name FROM test_table WHERE id = 1"
+    )
+    expect(updated[0]?.name).toEqual("Rollback test")
   } finally {
     await connection.end()
   }

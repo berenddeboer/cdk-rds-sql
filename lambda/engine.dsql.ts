@@ -1,6 +1,6 @@
 import { DsqlSigner } from "@aws-sdk/dsql-signer"
 import { format as pgFormat } from "node-pg-format"
-import { Client, type ClientConfig } from "pg"
+import { Client, type ClientConfig, type QueryResult } from "pg"
 import { AbstractEngine, type EngineConnectionConfig } from "./engine.abstract"
 import type {
   EngineDatabaseProperties,
@@ -201,7 +201,10 @@ export class DsqlEngine extends AbstractEngine {
     return pgFormat("AWS IAM REVOKE %I FROM %L", roleName, iamArn)
   }
 
-  async executeSQL(sql: string | string[], config: EngineConnectionConfig): Promise<any> {
+  async executeSQL(
+    sql: string | string[],
+    config: EngineConnectionConfig
+  ): Promise<QueryResult | QueryResult[]> {
     this.log("Connecting to DSQL cluster...")
 
     // For DSQL, we need to generate an IAM auth token
@@ -251,8 +254,8 @@ export class DsqlEngine extends AbstractEngine {
             try {
               const result = await client.query(statement)
               results.push(result)
-            } catch (error: any) {
-              if (error.message && error.message.includes("does not exist")) {
+            } catch (error) {
+              if (error instanceof Error && error.message.includes("does not exist")) {
                 this.log(`Ignoring error for IAM REVOKE (role doesn't exist): ${error.message}`)
               } else {
                 throw error
@@ -267,7 +270,8 @@ export class DsqlEngine extends AbstractEngine {
       }
 
       this.log("SQL execution completed")
-      return results.length === 1 ? results[0] : results
+      const [first] = results
+      return results.length === 1 && first ? first : results
     } catch (error) {
       this.log(`Error executing SQL: ${error}`)
       throw error

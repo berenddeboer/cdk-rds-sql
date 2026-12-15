@@ -46,7 +46,7 @@ test("role without database", () => {
   const provider = new Provider(stack, "Provider", {
     vpc: vpc,
     cluster: cluster,
-    secret: cluster.secret!,
+    secret: cluster.secret,
   })
 
   expect(() => {
@@ -165,7 +165,7 @@ test("credentials stored in parameters", () => {
   const provider = new Provider(stack, "Provider", {
     vpc: vpc,
     cluster: cluster,
-    secret: cluster.secret!,
+    secret: cluster.secret,
   })
 
   new Role(stack, "RoleWithParams", {
@@ -283,7 +283,7 @@ test("vpcSubnet selection can be specified", () => {
       subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
     },
     cluster: cluster,
-    secret: cluster.secret!,
+    secret: cluster.secret,
   })
 
   expect(() => {
@@ -347,7 +347,7 @@ test("timeout can be set on main properties", () => {
   new Provider(stack, "Provider", {
     vpc: vpc,
     cluster: cluster,
-    secret: cluster.secret!,
+    secret: cluster.secret,
     timeout: cdk.Duration.seconds(400),
   })
   const template = Template.fromStack(stack)
@@ -388,7 +388,7 @@ test("timeout can be set on function properties", () => {
   new Provider(stack, "Provider", {
     vpc: vpc,
     cluster: cluster,
-    secret: cluster.secret!,
+    secret: cluster.secret,
     functionProps: {
       timeout: cdk.Duration.seconds(200),
     },
@@ -447,7 +447,7 @@ test("mysql cluster engine is set in secret", () => {
       subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
     },
     cluster: cluster,
-    secret: cluster.secret!,
+    secret: cluster.secret,
   })
 
   new Role(stack, "Role", {

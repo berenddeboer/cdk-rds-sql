@@ -1,8 +1,8 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto"
-import * as fs from "fs"
+import * as fs from "node:fs"
+import type { ConnectionOptions } from "node:tls"
 import { format as pgFormat } from "node-pg-format"
 import { Client, type ClientConfig } from "pg"
-import type { ConnectionOptions } from "tls"
 import { AbstractEngine, type EngineConnectionConfig } from "./engine.abstract"
 import type {
   EngineDatabaseProperties,
@@ -312,7 +312,7 @@ END$$;`,
     sql: string | string[],
     config: EngineConnectionConfig,
     sensitive = false
-  ): Promise<any> {
+  ): Promise<void> {
     const params = this.clientParams(config)
     if (!sensitive) this.log("Executing SQL", sql)
 

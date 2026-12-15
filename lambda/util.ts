@@ -16,7 +16,7 @@ export interface ResourcePropertiesInput {
   readonly Rollback?: string
   readonly RoleName?: string
   readonly ParameterName?: string
-  [key: string]: any
+  [key: string]: unknown
 }
 
 /**
@@ -36,11 +36,11 @@ export const createRequest = (
     ResourceType: "",
     ResourceProperties: {
       ServiceToken: "",
-      Resource: resource as any, // Needed for backward compatibility with tests
+      Resource: resource,
       ResourceId: resourceId,
       SecretArn: props?.SecretArn || "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
       ...props,
-    },
+    } as ResourceProperties,
     RequestType: "Create",
   }
 }
@@ -60,19 +60,19 @@ export const updateRequest = (
     ResourceType: "",
     ResourceProperties: {
       ServiceToken: "",
-      Resource: resource as any, // Needed for backward compatibility with tests
+      Resource: resource,
       ResourceId: newResourceId,
       SecretArn: props?.SecretArn || "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
       ...props,
-    } as unknown as ResourceProperties,
+    } as ResourceProperties,
     RequestType: "Update",
     PhysicalResourceId: oldResourceId,
     OldResourceProperties: {
       ServiceToken: "",
-      Resource: resource as any,
+      Resource: resource,
       ResourceId: oldResourceId,
       SecretArn: props?.SecretArn || "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
-    } as unknown as ResourceProperties,
+    } as ResourceProperties,
   }
 }
 
@@ -90,11 +90,11 @@ export const deleteRequest = (
     ResourceType: "",
     ResourceProperties: {
       ServiceToken: "",
-      Resource: resource as any, // Needed for backward compatibility with tests
+      Resource: resource,
       ResourceId: resourceId,
       SecretArn: props?.SecretArn || "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
       ...props,
-    } as unknown as ResourceProperties,
+    } as ResourceProperties,
     RequestType: "Delete",
     PhysicalResourceId: resourceId,
   }
@@ -166,5 +166,5 @@ const getDatabasesWithOwner = async (client: Client, user_name: string): Promise
 
 export const rowCount = async (client: Client, table_name: string): Promise<number> => {
   const { rows } = await client.query(`select count(*) from ${table_name}`)
-  return parseInt(rows[0].count)
+  return parseInt(rows[0].count, 10)
 }

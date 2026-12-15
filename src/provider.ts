@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs"
+import * as path from "node:path"
 import { Duration, Stack } from "aws-cdk-lib"
 import * as dsql from "aws-cdk-lib/aws-dsql"
 import { type IVpc, type SubnetSelection, SubnetType } from "aws-cdk-lib/aws-ec2"
@@ -13,8 +15,6 @@ import type { IDatabaseCluster, IDatabaseInstance } from "aws-cdk-lib/aws-rds"
 import type { ISecret } from "aws-cdk-lib/aws-secretsmanager"
 import * as customResources from "aws-cdk-lib/custom-resources"
 import { Construct } from "constructs"
-import { existsSync } from "fs"
-import * as path from "path"
 
 /**
  * Helper function to determine if a cluster is a DSQL cluster
@@ -166,19 +166,20 @@ export class Provider extends Construct implements IProvider {
 
     // Validate configuration
     const isDsql = isDsqlCluster(props.cluster)
-    if (!isDsql && !props.secret) {
+    const { secret } = props
+    if (!isDsql && !secret) {
       throw new Error("Either secret (for traditional RDS) or cluster with DSQL must be provided")
     }
     if (!isDsql && !props.vpc) {
       throw new Error("VPC is required for traditional RDS databases")
     }
-    if (isDsql && props.secret) {
+    if (isDsql && secret) {
       throw new Error(
         "secret should not be provided when using DSQL cluster (uses IAM authentication)"
       )
     }
 
-    this.secret = props.secret
+    this.secret = secret
     this.cluster = props.cluster
 
     // Determine engine from cluster/instance instead of hardcoding
@@ -204,7 +205,7 @@ export class Provider extends Construct implements IProvider {
       this.engine = DatabaseEngine.POSTGRES
     }
 
-    const functionName = "RdsSql" + slugify("28b9e791-af60-4a33-bca8-ffb6f30ef8c5")
+    const functionName = `RdsSql${slugify("28b9e791-af60-4a33-bca8-ffb6f30ef8c5")}`
     this.handler =
       (Stack.of(this).node.tryFindChild(functionName) as IFunction) ??
       this.newCustomResourceHandler(scope, functionName, props)
@@ -225,19 +226,16 @@ export class Provider extends Construct implements IProvider {
           resources: [dsqlCluster.attrResourceArn],
         })
       )
-    } else {
+    } else if (secret) {
       // Traditional RDS setup with security groups and secrets
-      this.secret!.grantRead(this.handler)
-      if (this.secret!.encryptionKey) {
-        // It seems we need to grant explicit permission
-        this.secret!.encryptionKey.grantDecrypt(this.handler)
-      }
-      if (props.cluster.connections.securityGroups.length === 0) {
+      secret.grantRead(this.handler)
+      // It seems we need to grant explicit permission
+      secret.encryptionKey?.grantDecrypt(this.handler)
+      const [securityGroup] = props.cluster.connections.securityGroups
+      if (!securityGroup) {
         throw new Error("Cluster does not have a security group.")
-      } else {
-        const securityGroup = props.cluster.connections.securityGroups[0]!
-        this.handler.node.defaultChild?.node.addDependency(securityGroup)
       }
+      this.handler.node.defaultChild?.node.addDependency(securityGroup)
     }
     this.node.addDependency(props.cluster)
   }
@@ -335,18 +333,17 @@ class ImportedProvider extends Construct implements IProvider {
   constructor(scope: Construct, id: string, attrs: ProviderAttributes) {
     super(scope, id)
 
-    // Validate that either functionArn or functionName is provided
-    if (!attrs.functionArn && !attrs.functionName) {
+    const { functionArn, functionName } = attrs
+    if (functionArn) {
+      if (functionName) {
+        throw new Error("Provide either functionArn or functionName, not both")
+      }
+      this.handler = LambdaFunction.fromFunctionArn(this, "Handler", functionArn)
+    } else if (functionName) {
+      this.handler = LambdaFunction.fromFunctionName(this, "Handler", functionName)
+    } else {
       throw new Error("Either functionArn or functionName must be provided")
     }
-    if (attrs.functionArn && attrs.functionName) {
-      throw new Error("Provide either functionArn or functionName, not both")
-    }
-
-    // Import the existing Lambda function
-    this.handler = attrs.functionArn
-      ? LambdaFunction.fromFunctionArn(this, "Handler", attrs.functionArn)
-      : LambdaFunction.fromFunctionName(this, "Handler", attrs.functionName!)
 
     // Derive serviceToken by wrapping in custom resource provider
     const provider = new customResources.Provider(this, "Provider", {
