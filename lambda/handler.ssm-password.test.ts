@@ -12,6 +12,7 @@ import { Client } from "pg"
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers"
 import { RdsSqlResource } from "../src/enum"
 import { handler } from "./handler"
+import { type MysqlTestTls, mysqlTestTls } from "./mysql-test-tls"
 import { createRequest, deleteRequest, updateRequest } from "./util"
 
 const name = "/app/password"
@@ -176,6 +177,7 @@ async function cutOver() {
 describe("fresh password connections after IAM cutover", () => {
   let container: StartedTestContainer | undefined
   let oldSsl: string | undefined
+  let tls: MysqlTestTls | undefined
 
   beforeEach(() => {
     oldSsl = process.env.SSL
@@ -183,6 +185,8 @@ describe("fresh password connections after IAM cutover", () => {
   })
 
   afterEach(async () => {
+    tls?.cleanup()
+    tls = undefined
     if (oldSsl === undefined) delete process.env.SSL
     else process.env.SSL = oldSsl
     await container?.stop()
@@ -258,7 +262,13 @@ describe("fresh password connections after IAM cutover", () => {
         .withExposedPorts(3306)
         .withEnvironment({ MYSQL_ROOT_PASSWORD: admin.password, MYSQL_DATABASE: admin.database })
         .start()
-      const endpoint = { host: container.getHost(), port: container.getMappedPort(3306) }
+      // Only MySQL needs TLS for caching_sha2_password. Keep MariaDB's non-TLS coverage.
+      if (image === "mysql:8") tls = await mysqlTestTls(container)
+      const endpoint = {
+        host: container.getHost(),
+        port: container.getMappedPort(3306),
+        ssl: tls?.ssl,
+      }
       mockAdminSecret("mysql", endpoint.host, endpoint.port, admin.user)
       const connection = await createConnection({ ...admin, ...endpoint })
       try {

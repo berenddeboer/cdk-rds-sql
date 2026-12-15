@@ -6,10 +6,10 @@ queue_rules:
     queue_conditions:
       - "#approved-reviews-by>=1"
       - -label~=(do-not-merge)
-      - status-success=build
-      - status-success=package-js
-      - status-success=package-python
-      - status-success=package-dotnet
+      - check-success=build
+      - check-success=package-js
+      - check-success=package-python
+      - check-success=package-dotnet
     merge_method: squash
     commit_message_format:
       title: pr-title
@@ -22,9 +22,9 @@ pull_request_rules:
     conditions:
       - "#approved-reviews-by>=1"
       - -label~=(do-not-merge)
-      - status-success=build
-      - status-success=package-js
-      - status-success=package-python
-      - status-success=package-dotnet
+      - check-success=build
+      - check-success=package-js
+      - check-success=package-python
+      - check-success=package-dotnet
 merge_queue:
   max_parallel_checks: 1
