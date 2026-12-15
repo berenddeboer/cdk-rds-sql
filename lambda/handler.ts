@@ -140,19 +140,21 @@ export const handler = async (
   // Check if we're dealing with DSQL based on environment variables
   const dsqlEndpoint = process.env.DSQL_ENDPOINT
   const dsqlPort = process.env.DSQL_PORT
+  const dsqlDatabase = "postgres"
 
   let engine: string
-  let secretValues: ConnectionSecret
+  let config: EngineConnectionConfig
 
   if (dsqlEndpoint) {
     // DSQL configuration - use environment variables
     log(`Using DSQL endpoint: ${dsqlEndpoint}`)
     engine = "dsql"
-    secretValues = {
+    config = {
       host: dsqlEndpoint,
       port: parseInt(dsqlPort || "5432", 10),
-      username: "admin", // DSQL always uses admin user
-      dbname: "postgres",
+      user: "admin",
+      password: "", // DSQL generates the IAM token in the engine
+      database: dsqlDatabase,
     }
   } else {
     // Traditional RDS configuration - use secrets
@@ -185,31 +187,28 @@ export const handler = async (
     if (!secret.SecretString) {
       throw `No secret string in ${secretArn}`
     }
-    secretValues = JSON.parse(secret.SecretString) as ConnectionSecret
+    const secretValues = JSON.parse(secret.SecretString) as ConnectionSecret
 
     // Determine the database engine type
     engine = secretValues.engine || "postgresql" // Default to postgresql if not specified
+
+    let database = secretValues.dbname
+    if (engine === "dsql") {
+      database = dsqlDatabase
+    } else if (resource !== RdsSqlResource.ROLE) {
+      database = databaseName ?? database
+    }
+    config = {
+      host: secretValues.host,
+      port: secretValues.port,
+      user: secretValues.username,
+      password: secretValues.password || "",
+      database,
+    }
   }
 
   const getRemainingTimeInMillis = context?.getRemainingTimeInMillis.bind(context)
   const dbEngine = createEngine(engine, getRemainingTimeInMillis)
-
-  let database: string
-  if (engine === "dsql") {
-    // DSQL always uses 'postgres' database
-    database = "postgres"
-  } else if (resource === RdsSqlResource.ROLE) {
-    database = secretValues.dbname
-  } else {
-    database = databaseName ?? secretValues.dbname // connect to given database if possible, else to database mentioned in secret
-  }
-  const config: EngineConnectionConfig = {
-    host: secretValues.host,
-    port: secretValues.port,
-    user: secretValues.username,
-    password: secretValues.password || "", // DSQL will generate token in engine
-    database: database,
-  }
   // Load session state before SQL is rendered. MySQL literal escaping depends on sql_mode.
   // prepare() and executeSQL() each open a new session as the same master user, so
   // both see the same global and user sql_mode. A session-only change between them
@@ -264,7 +263,7 @@ export const handler = async (
           const dbProps = toDatabaseEngineProps(event.ResourceProperties)
           sql = dbEngine.updateDatabase(resourceId, oldResourceId, {
             ...dbProps,
-            MasterOwner: secretValues.username,
+            MasterOwner: config.user,
           })
           break
         }
@@ -315,7 +314,7 @@ export const handler = async (
     case "Delete": {
       switch (resource) {
         case RdsSqlResource.DATABASE:
-          sql = dbEngine.deleteDatabase(resourceId, secretValues.username)
+          sql = dbEngine.deleteDatabase(resourceId, config.user)
           break
         case RdsSqlResource.ROLE:
           sql = await dbEngine.deleteRole(resourceId, toRoleEngineProps(event.ResourceProperties))
