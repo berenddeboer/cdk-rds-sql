@@ -2,7 +2,6 @@ import { awscdk, Component, github } from "projen"
 import {
   Biome,
   NodePackageManager,
-  PnpmWorkspaceYamlSchemaNodeLinker,
   TypeScriptModuleResolution,
   UpdateSnapshot,
 } from "projen/lib/javascript"
@@ -36,7 +35,7 @@ const project = new awscdk.AwsCdkConstructLibrary({
   pnpmVersion: "12.14.0",
   pnpmOptions: {
     workspaceYamlOptions: {
-      nodeLinker: PnpmWorkspaceYamlSchemaNodeLinker.HOISTED,
+      nodeLinker: "hoisted",
       allowBuilds: {
         "@parcel/watcher": true,
         "cpu-features": true,
@@ -48,8 +47,9 @@ const project = new awscdk.AwsCdkConstructLibrary({
     },
   },
   buildWorkflowOptions: {
-    // Keep the PR build mutable so projen self-mutation can surface generated-file drift.
-    mutableBuild: true,
+    // Report generated-file drift without applying PR patches in a privileged workflow.
+    mutableBuild: false,
+    permissions: { contents: github.workflows.JobPermission.READ },
   },
   depsUpgrade: true,
   depsUpgradeOptions: {
@@ -258,6 +258,20 @@ const githubProject = project.github
 if (!githubProject) {
   throw new Error("Expected GitHub workflows to be enabled")
 }
+
+// Match exact tags so future Projen upgrades surface new versions for review.
+for (const [action, sha] of Object.entries({
+  "actions/setup-node@v7.2.0": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+  "actions/setup-dotnet@v6.1.0": "0f4a354dd5547a28c70b7853dbd95d5b67886e73",
+  "actions/setup-python@v7.1.0": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+  "pnpm/action-setup@v6.1.1": "73e46992e05b19abd31f2f3c20e0e7370d762115",
+  "amannn/action-semantic-pull-request@v6.1.4": "66e72920af32222769c386d81f89656ebcb6d6d5",
+})) {
+  githubProject.actions.set(action, `${action.split("@")[0]}@${sha}`)
+}
+const lintWorkflow = githubProject.tryFindWorkflow("pull-request-lint")
+if (!lintWorkflow?.file) throw new Error("Expected pull-request-lint workflow")
+lintWorkflow.file.addOverride("jobs.pull-request-lint.timeout-minutes", 5)
 
 // Same jactionlint step as hk.pkl, with hk/jactionlint/shellcheck versions from mise.toml.
 // pull_request (not pull_request_target) also runs for Dependabot and other bot PRs, with a

@@ -3,7 +3,7 @@ import { createConnection } from "mysql2/promise"
 import { GenericContainer, type StartedTestContainer } from "testcontainers"
 import { handler } from "./handler"
 import { quoteMysqlIdentifier } from "./mysql-quote"
-import { createRequest, deleteRequest, updateRequest } from "./util"
+import { createRequest, deleteRequest, mysqlTestTls, updateRequest } from "./util"
 
 jest.mock("@aws-sdk/client-secrets-manager")
 const SecretsManagerClientMock = SecretsManagerClient as jest.MockedClass<
@@ -24,12 +24,12 @@ const BACKSLASH_PASSWORD_ARN =
 const BACKSLASH_PASSWORD = "back\\slash'quote"
 
 let mysqlContainer: StartedTestContainer
+let tls: Awaited<ReturnType<typeof mysqlTestTls>>
 let mysqlHost: string
 let mysqlPort: number
 
 beforeAll(async () => {
   process.env.LOGGER = "true"
-  process.env.SSL = "false"
   process.env.CONNECTION_TIMEOUT = "5000"
   mysqlContainer = await new GenericContainer("mysql:8")
     .withExposedPorts(DB_PORT)
@@ -40,6 +40,7 @@ beforeAll(async () => {
     })
     .start()
   mysqlHost = mysqlContainer.getHost()
+  tls = await mysqlTestTls(mysqlContainer)
   mysqlPort = mysqlContainer.getMappedPort(DB_PORT)
 
   // Set up the mock after we have the host and port values
@@ -67,6 +68,7 @@ beforeAll(async () => {
 }, 60000)
 
 afterAll(async () => {
+  tls?.cleanup()
   if (mysqlContainer) {
     await mysqlContainer.stop()
   }
@@ -171,6 +173,7 @@ async function globalSqlMode(
 
 async function newConnection(config?: any): Promise<any> {
   const conn = await createConnection({
+    ssl: tls.ssl,
     host: mysqlHost,
     port: mysqlPort,
     database: config && config.database ? config.database : DB_DEFAULT_DB,
