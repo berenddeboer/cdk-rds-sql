@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto"
 import {
   GetSecretValueCommand,
   type GetSecretValueCommandOutput,
@@ -15,11 +16,10 @@ import type {
   CloudFormationCustomResourceUpdateEvent,
   Context,
 } from "aws-lambda"
-import * as crypto from "crypto"
 import { backOff } from "exponential-backoff"
 import { RdsSqlResource } from "../src/enum"
 import type { EngineConnectionConfig } from "./engine.abstract"
-import { EngineFactory } from "./engine.factory"
+import { createEngine } from "./engine.factory"
 import { manageGeneratedPassword } from "./generated-password"
 import { readRolePasswordSecret } from "./role-password-secret"
 import type {
@@ -35,8 +35,17 @@ import type {
 
 const maxAttempts = 20
 
-const log =
-  process.env.LOGGER === "true" ? console.debug : (_message?: any, ..._optionalParams: any[]) => {}
+const log: (message?: unknown, ...optionalParams: unknown[]) => void =
+  process.env.LOGGER === "true" ? console.debug : () => {}
+
+interface ConnectionSecret {
+  host: string
+  port: number
+  username: string
+  dbname: string
+  engine?: string
+  password?: string
+}
 
 const secrets_client = new SecretsManagerClient({})
 
@@ -133,7 +142,7 @@ export const handler = async (
   const dsqlPort = process.env.DSQL_PORT
 
   let engine: string
-  let secretValues: any = {}
+  let secretValues: ConnectionSecret
 
   if (dsqlEndpoint) {
     // DSQL configuration - use environment variables
@@ -143,7 +152,7 @@ export const handler = async (
       host: dsqlEndpoint,
       port: parseInt(dsqlPort || "5432", 10),
       username: "admin", // DSQL always uses admin user
-      engine: "dsql",
+      dbname: "postgres",
     }
   } else {
     // Traditional RDS configuration - use secrets
@@ -176,14 +185,14 @@ export const handler = async (
     if (!secret.SecretString) {
       throw `No secret string in ${secretArn}`
     }
-    secretValues = JSON.parse(secret.SecretString)
+    secretValues = JSON.parse(secret.SecretString) as ConnectionSecret
 
     // Determine the database engine type
     engine = secretValues.engine || "postgresql" // Default to postgresql if not specified
   }
 
   const getRemainingTimeInMillis = context?.getRemainingTimeInMillis.bind(context)
-  const dbEngine = EngineFactory.createEngine(engine, getRemainingTimeInMillis)
+  const dbEngine = createEngine(engine, getRemainingTimeInMillis)
 
   let database: string
   if (engine === "dsql") {
@@ -323,7 +332,7 @@ export const handler = async (
           break
         }
         case RdsSqlResource.PARAMETER_PASSWORD:
-          await deleteParameterPassword(event.ResourceProperties)
+          await deleteParameterPassword(props)
           break
       }
       break
@@ -443,7 +452,7 @@ async function handleParameterPassword(
 /**
  * Cleanup: remove generated password parameter.
  */
-async function deleteParameterPassword(props: any): Promise<void> {
+async function deleteParameterPassword(props: ParameterPasswordProperties): Promise<void> {
   const parameterName = props.ParameterName
   const ssmClient = new SSMClient({})
   await ssmClient.send(

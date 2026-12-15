@@ -1,16 +1,22 @@
 import { PostgresqlEngine } from "./engine.postgresql"
 
+class TestEngine extends PostgresqlEngine {
+  public override getPassword(arn: string): Promise<string | undefined> {
+    return super.getPassword(arn)
+  }
+}
+
 describe("PostgreSQL Engine", () => {
-  let engine: PostgresqlEngine
+  let engine: TestEngine
 
   beforeEach(() => {
-    engine = new PostgresqlEngine()
+    engine = new TestEngine()
   })
 
   describe("Role", () => {
     it("should generate SQL to revoke privileges on old database when database is changed", async () => {
       // Mock getPassword implementation
-      jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+      jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
       const oldProps = {
         DatabaseName: "olddb",
@@ -64,7 +70,7 @@ describe("PostgreSQL Engine", () => {
       })
 
       it("should create role without IAM authentication", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("test-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("test-password")
 
         const props = {
           EnableIamAuth: false,
@@ -99,7 +105,7 @@ describe("PostgreSQL Engine", () => {
       })
 
       it("should switch from IAM to password authentication", async () => {
-        jest.spyOn(engine as any, "getPassword").mockResolvedValue("new-password")
+        jest.spyOn(engine, "getPassword").mockResolvedValue("new-password")
 
         const oldProps = {
           EnableIamAuth: true,
@@ -158,8 +164,7 @@ describe("PostgreSQL Engine", () => {
     })
 
     it("should give an adopted password role the secret's password", async () => {
-      const withPassword = engine as unknown as { getPassword: (arn: string) => Promise<string> }
-      jest.spyOn(withPassword, "getPassword").mockResolvedValue("p'w$$d")
+      jest.spyOn(engine, "getPassword").mockResolvedValue("p'w$$d")
       const sql = await engine.createRole("pwrole", {
         PasswordArn: "arn:aws:secretsmanager:region:account:secret:name",
         IfNotExists: true,

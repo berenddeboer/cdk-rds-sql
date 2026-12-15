@@ -108,11 +108,16 @@ export class TestDsqlStack extends Stack {
       ],
     })
 
+    const executionRole = queryLambda.role
+    if (!executionRole) {
+      throw new Error("QueryLambda must have an execution role")
+    }
+
     // Grant the Lambda's execution role access to the DSQL role
     new IamGrant(this, "LambdaIamGrant", {
       provider: provider,
       roleName: role.roleName,
-      resourceArn: queryLambda.role!.roleArn,
+      resourceArn: executionRole.roleArn,
     })
   }
 }

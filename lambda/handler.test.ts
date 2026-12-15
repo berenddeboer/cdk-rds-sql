@@ -1,6 +1,5 @@
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
 import { MysqlEngine } from "./engine.mysql"
-import { PostgresqlEngine } from "./engine.postgresql"
 import { handler } from "./handler"
 import { createRequest, updateRequest } from "./util"
 
@@ -15,31 +14,16 @@ jest.mock("./engine.mysql")
 jest.mock("./engine.postgresql")
 
 const MockedMysqlEngine = MysqlEngine as jest.MockedClass<typeof MysqlEngine>
-const MockedPostgresqlEngine = PostgresqlEngine as jest.MockedClass<typeof PostgresqlEngine>
 
 describe("Handler CloudFormation Property Conversion", () => {
   let mockMysqlEngine: jest.Mocked<MysqlEngine>
-  let mockPostgresqlEngine: jest.Mocked<PostgresqlEngine>
 
   beforeEach(() => {
     jest.clearAllMocks()
 
-    // Mock the engine instances
-    mockMysqlEngine = {
-      prepare: jest.fn(),
-      createRole: jest.fn(),
-      updateRole: jest.fn(),
-      executeSQL: jest.fn(),
-    } as any
-
-    mockPostgresqlEngine = {
-      prepare: jest.fn(),
-      createRole: jest.fn(),
-      executeSQL: jest.fn(),
-    } as any
-
-    MockedMysqlEngine.mockImplementation(() => mockMysqlEngine)
-    MockedPostgresqlEngine.mockImplementation(() => mockPostgresqlEngine)
+    MockedMysqlEngine.mockReset()
+    mockMysqlEngine = jest.mocked(new MysqlEngine())
+    MockedMysqlEngine.mockReturnValue(mockMysqlEngine)
 
     // Mock secrets manager to return MySQL engine
     SecretsManagerClientMock.prototype.send.mockImplementation(() => {
@@ -75,7 +59,7 @@ describe("Handler CloudFormation Property Conversion", () => {
   describe("EnableIamAuth property conversion", () => {
     it("should convert string 'false' to boolean false", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       // Create a request with EnableIamAuth as string 'false' (simulating CloudFormation)
       const request = createRequest("role", "testuser", {
@@ -113,7 +97,7 @@ describe("Handler CloudFormation Property Conversion", () => {
 
     it("should convert string 'true' to boolean true", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       // Create a request with EnableIamAuth as string 'true' (simulating CloudFormation)
       const request = createRequest("role", "testuser", {
@@ -133,7 +117,7 @@ describe("Handler CloudFormation Property Conversion", () => {
 
     it("should handle number 0 correctly", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       // Create a request with EnableIamAuth as actual boolean false
       const request = createRequest("role", "testuser", {
@@ -155,7 +139,7 @@ describe("Handler CloudFormation Property Conversion", () => {
 
     it("should handle number 1 correctly", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       // Create a request with EnableIamAuth as actual boolean true
       const request = createRequest("role", "testuser", {
@@ -175,7 +159,7 @@ describe("Handler CloudFormation Property Conversion", () => {
 
     it("should handle undefined EnableIamAuth correctly", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       // Create a request without EnableIamAuth property
       const request = createRequest("role", "testuser", {
@@ -198,7 +182,7 @@ describe("Handler CloudFormation Property Conversion", () => {
   describe("MaxUserConnections property conversion", () => {
     it("should convert a numeric string to a number", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       const request = createRequest("role", "testuser", {
         PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
@@ -217,7 +201,7 @@ describe("Handler CloudFormation Property Conversion", () => {
 
     it("should accept a numeric MaxUserConnections value", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       const request = createRequest("role", "testuser", {
         PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
@@ -236,7 +220,7 @@ describe("Handler CloudFormation Property Conversion", () => {
 
     it("should leave MaxUserConnections unset when omitted", async () => {
       mockMysqlEngine.createRole.mockResolvedValue(["CREATE USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       const request = createRequest("role", "testuser", {
         PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",
@@ -254,7 +238,7 @@ describe("Handler CloudFormation Property Conversion", () => {
 
     it("should convert old and new limits on update", async () => {
       mockMysqlEngine.updateRole.mockResolvedValue(["ALTER USER test"])
-      mockMysqlEngine.executeSQL.mockResolvedValue({})
+      mockMysqlEngine.executeSQL.mockResolvedValue(undefined)
 
       const request = updateRequest("role", "testuser", "testuser", {
         PasswordArn: "arn:aws:secretsmanager:us-east-1:123456789:secret:dummy",

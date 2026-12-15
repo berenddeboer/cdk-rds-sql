@@ -1,5 +1,5 @@
+import type { ConnectionOptions } from "node:tls"
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
-import type { ConnectionOptions } from "tls"
 import { readGeneratedPassword } from "./generated-password"
 import { readRolePasswordSecret } from "./role-password-secret"
 import type {
@@ -19,13 +19,10 @@ export interface EngineConnectionConfig {
 }
 
 export abstract class AbstractEngine {
-  protected log: (message?: any, ...optionalParams: any[]) => void
+  protected log: (message?: unknown, ...optionalParams: unknown[]) => void
 
   constructor(private readonly getRemainingTimeInMillis?: () => number) {
-    this.log =
-      process.env.LOGGER === "true"
-        ? console.debug
-        : (_message?: any, ..._optionalParams: any[]) => {}
+    this.log = process.env.LOGGER === "true" ? console.debug : () => {}
   }
 
   /**
@@ -99,7 +96,7 @@ export abstract class AbstractEngine {
     sql: string | string[],
     config: EngineConnectionConfig,
     sensitive?: boolean
-  ): Promise<any>
+  ): Promise<unknown>
 
   protected async getRolePassword(props: EngineRoleProperties): Promise<string> {
     if (props.PasswordParameterName) return readGeneratedPassword(props.PasswordParameterName)
@@ -112,8 +109,8 @@ export abstract class AbstractEngine {
   /**
    * Parse the password field from the secret, if present.
    */
-  protected async getPassword(arn: string): Promise<string | void> {
-    if (!arn) return
+  protected async getPassword(arn: string): Promise<string | undefined> {
+    if (!arn) return undefined
     const secrets_client = new SecretsManagerClient({
       requestHandler: {
         connectionTimeout: 5000,
@@ -125,5 +122,6 @@ export abstract class AbstractEngine {
       const json = JSON.parse(secret.SecretString)
       return json.password
     }
+    return undefined
   }
 }

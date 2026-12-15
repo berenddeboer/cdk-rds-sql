@@ -65,7 +65,7 @@ test("instance role without database", () => {
   const provider = new Provider(stack, "Provider", {
     vpc: vpc,
     cluster: instance,
-    secret: instance.secret!,
+    secret: instance.secret,
   })
 
   expect(() => {
@@ -166,7 +166,7 @@ test("vpcSubnet selection can be specified", () => {
       subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
     },
     cluster: instance,
-    secret: instance.secret!,
+    secret: instance.secret,
   })
 
   expect(() => {
@@ -211,7 +211,7 @@ test("instance role secret uses dbInstanceIdentifier not dbClusterIdentifier", (
   const provider = new Provider(stack, "Provider", {
     vpc: vpc,
     cluster: instance,
-    secret: instance.secret!,
+    secret: instance.secret,
   })
 
   new Role(stack, "Role", {
@@ -283,7 +283,7 @@ test("mysql database instance engine is set in secret", () => {
       subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
     },
     cluster: instance,
-    secret: instance.secret!,
+    secret: instance.secret,
   })
 
   new Role(stack, "Role", {

@@ -448,7 +448,7 @@ const newClient = async (config?: ClientConfig): Promise<Client> => {
   const client = new Client({
     host: pgHost,
     port: pgPort,
-    database: config && config.database ? config.database : DB_DEFAULT_DB,
+    database: config?.database || DB_DEFAULT_DB,
     user: DB_MASTER_USERNAME,
     password: DB_MASTER_PASSWORD,
   })

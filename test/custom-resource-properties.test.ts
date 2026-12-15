@@ -53,7 +53,7 @@ describe("Custom Resource Properties", () => {
     provider = new Provider(stack, "Provider", {
       vpc: vpc,
       cluster: cluster,
-      secret: cluster.secret!,
+      secret: cluster.secret,
     })
   })
 
@@ -63,7 +63,7 @@ describe("Custom Resource Properties", () => {
   function validateCustomResourceProperties(
     template: Template,
     resourceType: string,
-    expectedProperties: Record<string, any>
+    expectedProperties: Record<string, unknown>
   ) {
     const resources = template.findResources("AWS::CloudFormation::CustomResource", {
       Properties: {
@@ -71,16 +71,23 @@ describe("Custom Resource Properties", () => {
       },
     })
 
-    expect(Object.keys(resources)).toHaveLength(1)
-    const resourceKey = Object.keys(resources)[0]!
-    const resource = resources[resourceKey]!
+    const matches = Object.values(resources)
+    expect(matches).toHaveLength(1)
+    const [resource] = matches
+    if (!resource) {
+      throw new Error(`Missing custom resource of type ${resourceType}`)
+    }
 
     // Check each expected property individually
     for (const [key, expectedValue] of Object.entries(expectedProperties)) {
-      if (typeof expectedValue === "object" && expectedValue?.name === "anyValue") {
+      const matcherName =
+        expectedValue && typeof expectedValue === "object" && "name" in expectedValue
+          ? expectedValue.name
+          : undefined
+      if (matcherName === "anyValue") {
         // Just check that the property exists
         expect(resource.Properties[key]).toBeDefined()
-      } else if (typeof expectedValue === "object" && expectedValue?.name === "absent") {
+      } else if (matcherName === "absent") {
         // Check that the property is absent
         expect(resource.Properties[key]).toBeUndefined()
       } else {
@@ -100,7 +107,7 @@ describe("Custom Resource Properties", () => {
    */
   function getAllCustomResourceProperties(template: Template) {
     const customResources = template.findResources("AWS::CloudFormation::CustomResource")
-    const result: Record<string, any> = {}
+    const result: Record<string, { key: string; properties: Record<string, unknown> }[]> = {}
 
     for (const [key, resource] of Object.entries(customResources)) {
       const resourceType = resource.Properties.Resource
@@ -338,7 +345,7 @@ describe("Custom Resource Properties", () => {
           subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
         },
         cluster: instance,
-        secret: instance.secret!,
+        secret: instance.secret,
       })
 
       new Role(mysqlStack, "LimitedRole", {
@@ -447,7 +454,7 @@ describe("Custom Resource Properties", () => {
       const resources = getAllCustomResourceProperties(template)
 
       // Snapshot test to catch unintended property changes
-      expect(resources.role[0].properties).toMatchSnapshot()
+      expect(resources.role?.[0]?.properties).toMatchSnapshot()
     })
   })
 
@@ -517,7 +524,7 @@ describe("Custom Resource Properties", () => {
       const template = Template.fromStack(stack)
       const resources = getAllCustomResourceProperties(template)
 
-      expect(resources.database[0].properties).toMatchSnapshot()
+      expect(resources.database?.[0]?.properties).toMatchSnapshot()
     })
   })
 
@@ -577,7 +584,7 @@ describe("Custom Resource Properties", () => {
       const template = Template.fromStack(stack)
       const resources = getAllCustomResourceProperties(template)
 
-      expect(resources.schema[0].properties).toMatchSnapshot()
+      expect(resources.schema?.[0]?.properties).toMatchSnapshot()
     })
   })
 
@@ -631,7 +638,7 @@ describe("Custom Resource Properties", () => {
       const template = Template.fromStack(stack)
       const resources = getAllCustomResourceProperties(template)
 
-      expect(resources.sql[0].properties).toMatchSnapshot()
+      expect(resources.sql?.[0]?.properties).toMatchSnapshot()
     })
   })
 
@@ -812,7 +819,7 @@ describe("Custom Resource Properties", () => {
       for (const resourceType of ["role", "database", "schema", "sql"]) {
         const resources = allResources[resourceType]
         expect(resources).toHaveLength(1)
-        expect(resources[0].properties.SecretArn).toBeDefined()
+        expect(resources?.[0]?.properties.SecretArn).toBeDefined()
       }
 
       // Create comprehensive snapshot

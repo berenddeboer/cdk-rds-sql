@@ -1,7 +1,7 @@
 import { DsqlSigner } from "@aws-sdk/dsql-signer"
 import { Client } from "pg"
 
-export const handler = async (): Promise<any> => {
+export const handler = async () => {
   const host = process.env.PGHOST
   const dbName = process.env.PGDATABASE
   const dbUser = process.env.PGUSER

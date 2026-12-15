@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
-import * as fs from "fs"
+import * as fs from "node:fs"
+import type { FieldPacket, QueryResult } from "mysql2/promise"
 import { AbstractEngine, type EngineConnectionConfig } from "./engine.abstract"
 import { quoteMysqlIdentifier, quoteMysqlString } from "./mysql-quote"
 import type {
@@ -224,7 +225,7 @@ export class MysqlEngine extends AbstractEngine {
     sql: string | string[],
     config: EngineConnectionConfig,
     sensitive = false
-  ): Promise<any> {
+  ): Promise<[QueryResult, FieldPacket[]] | [QueryResult, FieldPacket[]][] | undefined> {
     const isSslEnabled = process.env.SSL ? JSON.parse(process.env.SSL) : true
     const connection = await this.openConnection(config)
 
@@ -241,6 +242,7 @@ export class MysqlEngine extends AbstractEngine {
       } else if (sql) {
         return await Promise.all(sql.map((statement) => connection.query(statement)))
       }
+      return undefined
     } finally {
       await connection.end()
     }

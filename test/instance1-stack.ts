@@ -28,7 +28,7 @@ export class TestInstanceStack extends Stack {
     const provider = new Provider(this, "Provider", {
       vpc: vpc.vpc,
       cluster: instance,
-      secret: instance.secret!,
+      secret: instance.secret,
       timeout: Duration.seconds(10),
       functionProps: {
         allowPublicSubnet: true,

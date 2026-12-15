@@ -101,6 +101,6 @@ export type ResourceProperties =
 // Custom resource response interface
 export interface CustomResourceResponse {
   PhysicalResourceId?: string
-  Data?: any
+  Data?: Record<string, unknown>
   NoEcho?: boolean
 }
