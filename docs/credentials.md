@@ -1,4 +1,4 @@
-# Database credentials and troubleshooting
+# Database credentials and connection troubleshooting
 
 ## SSM-only password lifecycle
 

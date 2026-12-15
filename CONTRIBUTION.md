@@ -24,8 +24,8 @@ changes. CI reports generated-file drift and fails the build instead of
 pushing fixes to your branch.
 
 Run all checks with `mise run check`, or format and lint with
-`pnpm exec projen biome`. Tests require Docker. Keep TypeScript on the
-release line supported by the project’s jsii version.
+`pnpm exec projen biome`. Tests require Docker. See
+[`.projenrc.ts`](.projenrc.ts) for the TypeScript and jsii versions.
 
 The pre-commit hook runs the full build, tests, and packaging, so Docker must
 be running. When `VPC_ID` is set, changes under `src/` also run CDK synthesis

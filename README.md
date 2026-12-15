@@ -162,7 +162,8 @@ value is a JSON like:
 }
 ```
 
-You can access the secret via `role.secret`.
+You can access the secret via `role.secret`. See also
+[Troubleshoot role secret access](docs/credentials.md#troubleshoot-role-secret-access).
 
 Instead of `databaseName` you can also specify `database` to reference
 an existing database. The role will not be created until the database
@@ -271,19 +272,20 @@ const role = new Role(this, "Role", {
 })
 ```
 
-This will create `/my-app/username`, `/my-app/password` and such.
+With `parameterPrefix` alone, `/my-app/password` mirrors the password in
+Secrets Manager. Other parameters include `/my-app/username`.
 
 To access parameters you will need IAM permissions such as:
 
 ```ts
 initialPolicy: [
   new iam.PolicyStatement({
-	actions: ["ssm:GetParameter", "ssm:GetParameters"],
-	resources: [
-	  // Grant access to all parameters under the base path
-	  `arn:aws:ssm:${this.region}:${this.account}:parameter/my-app/*`,
-	],
-	effect: iam.Effect.ALLOW,
+    actions: ["ssm:GetParameter", "ssm:GetParameters"],
+    resources: [
+      // Grant access to all parameters under the base path
+      `arn:aws:ssm:${this.region}:${this.account}:parameter/my-app/*`,
+    ],
+    effect: iam.Effect.ALLOW,
   })
 ],
 ```
@@ -318,7 +320,7 @@ permission to read it with decryption at runtime.
 The provider and your application both need network access to Systems Manager.
 In isolated subnets, use a Systems Manager interface VPC endpoint.
 
-See [Database credentials and troubleshooting](docs/credentials.md) for password
+See [Database credentials and connection troubleshooting](docs/credentials.md) for password
 lifecycle details, Lambda examples, and migration steps.
 
 ### Connection limit (MySQL/MariaDB)
@@ -645,6 +647,8 @@ const provider = new Provider(this, "Provider", {
   ssl: false, // default is true
 })
 ```
+
+See also [MySQL connections without TLS](docs/credentials.md#mysql-connections-without-tls).
 
 # Working on this code
 
