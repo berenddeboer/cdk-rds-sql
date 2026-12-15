@@ -61,7 +61,7 @@ const project = new awscdk.AwsCdkConstructLibrary({
     pullRequestLintOptions: {
       trigger: github.PullRequestLintTrigger.PULL_REQUEST,
       semanticTitleOptions: {
-        types: ["feat", "fix", "chore", "test", "vendor"],
+        types: ["feat", "fix", "chore", "docs", "test", "vendor"],
       },
     },
   },
