@@ -28,6 +28,7 @@ jobs:
             feat
             fix
             chore
+            docs
             test
             vendor
           requireScope: false
