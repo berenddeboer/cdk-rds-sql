@@ -9,6 +9,7 @@ export interface MysqlTestTls {
 }
 
 // Use the container's own CA for both the Lambda handler and direct test connections.
+// mysql2 validates the chain; hostname matching is a separate opt-in (verifyIdentity).
 export async function mysqlTestTls(container: StartedTestContainer): Promise<MysqlTestTls> {
   const { stdout: ca, exitCode } = await container.exec(["cat", "/var/lib/mysql/ca.pem"])
   if (exitCode !== 0 || !ca.includes("-----BEGIN CERTIFICATE-----")) {

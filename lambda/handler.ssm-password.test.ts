@@ -262,6 +262,7 @@ describe("fresh password connections after IAM cutover", () => {
         .withExposedPorts(3306)
         .withEnvironment({ MYSQL_ROOT_PASSWORD: admin.password, MYSQL_DATABASE: admin.database })
         .start()
+      // Only MySQL needs TLS for caching_sha2_password. Keep MariaDB's non-TLS coverage.
       if (image === "mysql:8") tls = await mysqlTestTls(container)
       const endpoint = {
         host: container.getHost(),

@@ -687,8 +687,14 @@ const provider = new Provider(this, "Provider", {
 
 # Disabling SSL
 
-The default connection to RDS is ssl enabled. You can disable ssl by
-setting the `ssl` option to `false`:
+RDS connections use TLS by default.
+
+**MySQL 8 compatibility:** Upgrading to `mysql2` 3.26.6 can break connections
+that set `ssl: false`. When `caching_sha2_password` requires full authentication
+(for example, after a server restart), the driver refuses to fetch an untrusted
+RSA key over a plaintext connection. Remove `ssl: false` to use TLS.
+
+For databases that support plaintext connections, you can disable TLS as follows:
 
 ```ts
 const provider = new Provider(this, "Provider", {
@@ -718,6 +724,10 @@ mise run setup
 
 When migrating an existing clone, replace the old pre-commit hooks with
 `mise exec -- hk install --mise --force`.
+
+After editing `.projenrc.ts`, run `pnpm exec projen` and commit the generated
+changes. CI reports generated-file drift and fails the build instead of
+pushing fixes to your branch.
 
 Run all checks with `mise run check`, or format and lint with
 `pnpm exec projen biome`. Tests require Docker. TypeScript stays on the
