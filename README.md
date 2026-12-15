@@ -318,6 +318,9 @@ permission to read it with decryption at runtime.
 The provider and your application both need network access to Systems Manager.
 In isolated subnets, use a Systems Manager interface VPC endpoint.
 
+See [Database credentials and troubleshooting](docs/credentials.md) for password
+lifecycle details, Lambda examples, and migration steps.
+
 ### Connection limit (MySQL/MariaDB)
 
 Cap how many connections a MySQL or MariaDB user may open:

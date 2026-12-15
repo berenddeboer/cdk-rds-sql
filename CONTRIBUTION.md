@@ -1,10 +1,11 @@
 # Working on this code
 
 This code is managed by [projen](https://github.com/projen/projen).
-[mise](https://mise.jdx.dev/) installs Node 24, pnpm 12, and
+[mise](https://mise.jdx.dev/) installs the Node.js and pnpm versions pinned in
+[`mise.toml`](mise.toml), along with
 [hk](https://hk.jdx.dev/) for Git hooks. Biome handles formatting and linting.
 
-Development and CI use Node 24. Testcontainers is a development-only dependency;
+Testcontainers is a development-only dependency;
 its dependency tree requires newer APIs than the consumer minimum of Node 22.14.
 
 After cloning:
@@ -23,8 +24,8 @@ changes. CI reports generated-file drift and fails the build instead of
 pushing fixes to your branch.
 
 Run all checks with `mise run check`, or format and lint with
-`pnpm exec projen biome`. Tests require Docker. TypeScript stays on the
-6.0 release line supported by jsii 6.0.
+`pnpm exec projen biome`. Tests require Docker. Keep TypeScript on the
+release line supported by the project’s jsii version.
 
 The pre-commit hook runs the full build, tests, and packaging, so Docker must
 be running. When `VPC_ID` is set, changes under `src/` also run CDK synthesis
