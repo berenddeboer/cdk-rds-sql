@@ -5,8 +5,8 @@ schemas, and roles in an Aurora Serverless v2, RDS Database Cluster,
 Database Instance, or AWS DSQL clusters. PostgreSQL, MySQL, and DSQL
 databases are supported.
 
-This construct library is intended to be used in enterprise
-environments, and works in isolated subnets.
+This construct library suits a range of deployments, including enterprise
+environments that use isolated subnets.
 
 <p align="left">
   <a href="https://github.com/semantic-release/semantic-release"><img src="https://img.shields.io/badge/semantic--release-angular-e10079?logo=semantic-release" alt=semantic-release: angular"></a>
@@ -21,16 +21,33 @@ environments, and works in isolated subnets.
 
 # Installation
 
-     npm i cdk-rds-sql
+### TypeScript / JavaScript
 
-For .NET (available from the first NuGet release):
+```sh
+npm i cdk-rds-sql
+```
+
+<details>
+<summary>Python (PyPI)</summary>
+
+```sh
+python -m pip install cdk-rds-sql
+```
+
+The Python module is `cdk_rds_sql`. The bindings also require Node.js.
+
+</details>
+
+<details>
+<summary>.NET (NuGet)</summary>
 
 ```sh
 dotnet add package BerenddeBoer.CdkRdsSql
 ```
 
-The .NET namespace is `BerenddeBoer.CdkRdsSql`. Node.js is also required
-when using the .NET bindings.
+The .NET namespace is `BerenddeBoer.CdkRdsSql`. The bindings also require Node.js.
+
+</details>
 
 # Usage
 
@@ -96,8 +113,8 @@ as the database. You can give a different VPC, as long as that VPC has
 access to the VPC of the database. Only the provider lambda will talk
 to your database.
 
-The provider will by default use the private isolated subnet of the
-VPC. Your isolated network must have a VPC endpoint to AWS Secrets Manager
+By default, the provider's Lambda function runs in the VPC's private isolated
+subnets. Your isolated network must have a VPC endpoint to AWS Secrets Manager
 and possibly KMS as well. If you want to use a subnet with egress
 access in case you have no such VPC endpoints, specify the subnet as
 follows:
@@ -147,43 +164,12 @@ value is a JSON like:
 
 You can access the secret via `role.secret`.
 
-The provider briefly retries role-secret `AccessDeniedException` errors to allow
-new IAM grants to propagate, including when copying the password to SSM. A
-persistent denial still fails the deployment after the retry window. If it
-persists, check that the provider's Lambda execution role can read the secret
-and, when a customer-managed KMS key is used, decrypt it.
-
 Instead of `databaseName` you can also specify `database` to reference
 an existing database. The role will not be created until the database
 has been created.
 
 If you want to make the role the owner of a new database, just specify
 the `databaseName` here, and create the database later.
-
-### Connection limit (MySQL/MariaDB)
-
-Cap how many connections a MySQL or MariaDB user may open:
-
-```ts
-const role = new Role(this, "Role", {
-  provider: provider,
-  roleName: "myrole",
-  databaseName: "mydb",
-  maxUserConnections: 5,
-})
-```
-
-Create and update then run:
-
-```sql
-ALTER USER 'myrole'@'%' WITH MAX_USER_CONNECTIONS 5
-```
-
-Omit `maxUserConnections` to leave the user unlimited, which is the
-existing behaviour. Omitting it does not clear a limit that was already
-applied; set `0` to restore the server default (unlimited unless the
-global `max_user_connections` is set). PostgreSQL and DSQL throw if
-this property is set.
 
 ### IAM Authentication
 
@@ -268,101 +254,91 @@ await client.connect()
 
 Both PostgreSQL and MySQL databases support IAM authentication. For more details, see the [AWS RDS IAM Database Authentication documentation](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html).
 
+### Copy role credentials to Parameter Store
+
+Some Lambda constructs, including [Bref](https://bref.sh/), do not
+support secrets out of the box. Use `parameterPrefix` to create SSM
+parameters alongside the role's Secrets Manager secret. To store the
+password in Parameter Store without creating a role secret, see
+[SSM-only passwords](#ssm-only-passwords).
+
+```ts
+const role = new Role(this, "Role", {
+  provider: provider,
+  roleName: "myrole",
+  databaseName: "mydb",
+  parameterPrefix: "/my-app/",
+})
+```
+
+This will create `/my-app/username`, `/my-app/password` and such.
+
+To access parameters you will need IAM permissions such as:
+
+```ts
+initialPolicy: [
+  new iam.PolicyStatement({
+	actions: ["ssm:GetParameter", "ssm:GetParameters"],
+	resources: [
+	  // Grant access to all parameters under the base path
+	  `arn:aws:ssm:${this.region}:${this.account}:parameter/my-app/*`,
+	],
+	effect: iam.Effect.ALLOW,
+  })
+],
+```
+
+The provider and any application reading the parameters need network access to
+Systems Manager. In isolated subnets, use a Systems Manager interface VPC
+endpoint.
+
 ### SSM-only passwords
 
-Use `passwordStore: "ssm"` to generate a password at deployment and store it as
-a Standard SecureString in Systems Manager Parameter Store. This works with
-PostgreSQL, MySQL, and MariaDB and creates no per-role Secrets Manager secret.
-The provider still uses its own admin credential.
+By default passwords are stored as AWS Secrets. For PostgreSQL, MySQL,
+and MariaDB, set `passwordStore: "ssm"` with a `parameterPrefix` to
+store the generated role password only as a Standard SecureString in
+AWS Systems Manager Parameter Store. This avoids creating a Secrets
+Manager secret for each role, which can save money as the number of
+roles grows.
 
 ```ts
 const role = new Role(this, "AppRole", {
   provider,
   roleName: "myrole",
   databaseName: "mydb",
-  enableIamAuth: false,
   passwordStore: "ssm",
   parameterPrefix: "/my-app/",
 })
 ```
 
-Changing `parameterPrefix` on an existing SSM-only role fails the stack
-update. Use a path without an existing password parameter or Secrets Manager
-mirror. The provider writes `/my-app/password` once and reuses it on
-subsequent deployments. `role.passwordParameter` exposes its name and
-`grantRead`; the application reads the value at runtime. Other connection
-metadata continues to use the same prefix layout.
+The password is stored at `/my-app/password`. Use
+`role.passwordParameter!.grantRead(appFunction)` to give your application
+permission to read it with decryption at runtime.
 
-Ownership is tied to the stack and the password resource's logical ID.
-Moving or renaming the role construct can change that ID; a replacement
-cannot adopt the old parameter at the same path. There is no automatic
-password rotation. Generating a new password requires replacing the
-password resource and coordinating the change with clients.
+The provider and your application both need network access to Systems Manager.
+In isolated subnets, use a Systems Manager interface VPC endpoint.
 
-Keep the provider's SSM permissions and network access in place through
-stack deletion. If the provider cannot check ownership or delete its
-parameter, cleanup fails and CloudFormation can report `DELETE_FAILED`.
-Restore access before retrying the deletion.
+### Connection limit (MySQL/MariaDB)
 
-On MySQL, the provider suppresses logging of the statement that sets the
-password. MySQL normally redacts passwords from those statements in its
-query log. Keep raw statement logging disabled on the server to preserve
-that redaction.
-
-**Bref:** Install `bref/secrets-loader` (`composer require bref/secrets-loader`)
-and set `DB_PASSWORD=bref-ssm:/my-app/password` on the function. Grant its
-execution role read access with `role.passwordParameter!.grantRead(appFunction)`.
-
-**Plain Lambda:** Pass the name in the environment and grant the function read access:
+Cap how many connections a MySQL or MariaDB user may open:
 
 ```ts
-const parameter = role.passwordParameter!
-appFunction.addEnvironment("DB_PASSWORD_PARAMETER", parameter.parameterName)
-parameter.grantRead(appFunction)
+const role = new Role(this, "Role", {
+  provider: provider,
+  roleName: "myrole",
+  databaseName: "mydb",
+  maxUserConnections: 5,
+})
 ```
 
-Read it with decryption when opening a connection:
+The provider applies the limit automatically when the stack creates or updates
+the role.
 
-```ts
-import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm"
-
-const ssm = new SSMClient({})
-
-async function readDatabasePassword(): Promise<string> {
-  const { Parameter } = await ssm.send(new GetParameterCommand({
-    Name: process.env.DB_PASSWORD_PARAMETER!,
-    WithDecryption: true,
-  }))
-  if (!Parameter?.Value) throw new Error("Database password parameter is empty")
-  return Parameter.Value
-}
-```
-
-Both the provider and application functions need network access to SSM, for
-example through an SSM interface VPC endpoint in isolated subnets. The
-application also needs network access to the database. SSM-only passwords use
-the default AWS-managed Systems Manager key. For parameters encrypted with a
-customer-managed key, readers also need `kms:Decrypt` on that key. If you use
-an imported provider, give its execution role `ssm:PutParameter`,
-`ssm:AddTagsToResource`, `ssm:ListTagsForResource`, `ssm:GetParameter`, and
-`ssm:DeleteParameter` for the password path.
-
-#### Cut over an existing IAM role
-
-1. Deploy the library upgrade while the role still uses IAM, so rollback can
-   use the updated provider. Keep instance- or cluster-level IAM authentication
-   enabled.
-2. Keep the same construct ID and database username. Deploy the role with
-   `enableIamAuth: false`, `passwordStore: "ssm"`, and the prefix. Deploy the
-   Lambda configuration and code that read the password instead of generating
-   an IAM token. This is a non-rolling cutover: new connections can fail
-   briefly while the role and application switch.
-3. Open a fresh password-authenticated connection as the same username and
-   run a query requiring one of its existing grants. To confirm the password
-   was not rewritten, compare `aws ssm get-parameter --name /my-app/password
-   --query Parameter.Version --output text` before and after a redeploy.
-4. Disable instance- or cluster-level IAM authentication only after verifying
-   the password connection and confirming no other clients need IAM.
+Omit `maxUserConnections` to leave the user unlimited, which is the
+existing behaviour. Omitting it does not clear a limit that was already
+applied; set `0` to restore the server default (unlimited unless the
+global `max_user_connections` is set). PostgreSQL and DSQL throw if
+this property is set.
 
 ### MySQL support
 
@@ -421,15 +397,16 @@ const database = new Database(this, "Database", {
 })
 ```
 
-On PostgreSQL, a missing role or database is created as usual. An
-existing role is altered to `login`, and with password authentication
-it is given the password of the role's new secret. An existing database
-only has its owner set. Grants are applied either way. MySQL already
-creates users and databases with `IF NOT EXISTS`, so the property
-changes nothing there. DSQL roles do not support it.
+On PostgreSQL, `ifNotExists` lets the stack take over an existing role
+or database with the specified name. If none exists, the stack creates it.
 
-Adopting a password-authenticated role replaces its existing password.
-Clients using the old credentials will need to switch to the new secret.
+- **Role:** The provider enables login and applies the configured grants.
+  For a password-authenticated role, it replaces the existing password.
+  Clients must switch to the newly configured credentials.
+- **Database:** The provider keeps the existing database and its data,
+  and sets its owner if you specify one.
+
+DSQL roles do not support `ifNotExists`.
 
 Only create changes: deleting the resource still drops the role or
 database. To move one between stacks without dropping it, first deploy
@@ -549,40 +526,6 @@ There are a lot of concerns when using `Sql`:
   its work.
 - It is unknown how large your SQL can be.
 
-# Parameters
-
-Some lambda constructs, in particular [Bref](https://bref.sh/), do not
-support secrets out of the box. Use the `parameterPrefix` property to
-create SSM parameters in addition to a secret:
-
-```ts
-const role = new Role(this, "Role", {
-  provider: provider,
-  roleName: "myrole",
-  databaseName: "mydb",
-  parameterPrefix: "/my-app/",
-})
-```
-
-This will create `/my-app/username`, `/my-app/password` and such.
-
-To access parameters you will need IAM permissions such as:
-
-```ts
-initialPolicy: [
-  new iam.PolicyStatement({
-	actions: ["ssm:GetParameter", "ssm:GetParameters"],
-	resources: [
-	  // Grant access to all parameters under the base path
-	  `arn:aws:ssm:${this.region}:${this.account}:parameter/my-app/*`,
-	],
-	effect: iam.Effect.ALLOW,
-  })
-],
-```
-
-Note that your VPC will need an SSM Parameters interface endpoint to support this.
-
 # AWS DSQL Support
 
 This construct also supports AWS DSQL. DSQL is a great number of
@@ -689,11 +632,6 @@ const provider = new Provider(this, "Provider", {
 
 RDS connections use TLS by default.
 
-**MySQL 8 compatibility:** Upgrading to `mysql2` 3.26.6 can break connections
-that set `ssl: false`. When `caching_sha2_password` requires full authentication
-(for example, after a server restart), the driver refuses to fetch an untrusted
-RSA key over a plaintext connection. Remove `ssl: false` to use TLS.
-
 For databases that support plaintext connections, you can disable TLS as follows:
 
 ```ts
@@ -707,60 +645,7 @@ const provider = new Provider(this, "Provider", {
 
 # Working on this code
 
-This code is managed by [projen](https://github.com/projen/projen).
-[mise](https://mise.jdx.dev/) installs Node 24, pnpm 12, and
-[hk](https://hk.jdx.dev/) for Git hooks. Biome handles formatting and linting.
-
-Development and CI use Node 24. Testcontainers is a development-only dependency;
-its dependency tree requires newer APIs than the consumer minimum of Node 22.14.
-
-After cloning:
-
-```sh
-mise trust
-mise install
-mise run setup
-```
-
-When migrating an existing clone, replace the old pre-commit hooks with
-`mise exec -- hk install --mise --force`.
-
-After editing `.projenrc.ts`, run `pnpm exec projen` and commit the generated
-changes. CI reports generated-file drift and fails the build instead of
-pushing fixes to your branch.
-
-Run all checks with `mise run check`, or format and lint with
-`pnpm exec projen biome`. Tests require Docker. TypeScript stays on the
-6.0 release line supported by jsii 6.0.
-
-The pre-commit hook runs the full build, tests, and packaging, so Docker must
-be running. When `VPC_ID` is set, changes under `src/` also run CDK synthesis
-against that VPC; this requires AWS credentials. Unset `VPC_ID` to skip synthesis.
-
-The development tsconfig uses `node16` module resolution, including package
-exports. Jest tasks enable Node's VM module support for native dynamic imports
-such as the MySQL driver import.
-
-## Testing
-
-Test code via projen with:
-
-    pnpm exec projen test
-
-Tests do not update snapshots automatically. To intentionally refresh them, run
-`pnpm exec projen test:update` and review the snapshot diff.
-
-You can run the PostgreSQL sample stack with:
-
-    pnpm exec projen integ:deploy:postgresql:serverless
-
-If you want to use an existing vpc:
-
-    pnpm exec cdk deploy --context vpc-id=vpc-0123456789 TestRdsSqlServerlessV2Stack
-
-You can also test DSQL support with:
-
-    pnpm exec projen integ:deploy:dsql
+See [CONTRIBUTION.md](CONTRIBUTION.md) for development and testing instructions.
 
 # To do
 
