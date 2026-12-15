@@ -12,7 +12,8 @@ import { Client } from "pg"
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers"
 import { RdsSqlResource } from "../src/enum"
 import { handler } from "./handler"
-import { createRequest, deleteRequest, mysqlTestTls, updateRequest } from "./util"
+import { type MysqlTestTls, mysqlTestTls } from "./mysql-test-tls"
+import { createRequest, deleteRequest, updateRequest } from "./util"
 
 const name = "/app/password"
 const username = "application"
@@ -176,7 +177,7 @@ async function cutOver() {
 describe("fresh password connections after IAM cutover", () => {
   let container: StartedTestContainer | undefined
   let oldSsl: string | undefined
-  let tls: Awaited<ReturnType<typeof mysqlTestTls>> | undefined
+  let tls: MysqlTestTls | undefined
 
   beforeEach(() => {
     oldSsl = process.env.SSL

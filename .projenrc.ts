@@ -59,6 +59,7 @@ const project = new awscdk.AwsCdkConstructLibrary({
   minNodeVersion: "22.14",
   githubOptions: {
     pullRequestLintOptions: {
+      trigger: github.PullRequestLintTrigger.PULL_REQUEST,
       semanticTitleOptions: {
         types: ["feat", "fix", "chore", "test", "vendor"],
       },

@@ -3,7 +3,8 @@ import { createConnection } from "mysql2/promise"
 import { GenericContainer, type StartedTestContainer } from "testcontainers"
 import { handler } from "./handler"
 import { quoteMysqlIdentifier } from "./mysql-quote"
-import { createRequest, deleteRequest, mysqlTestTls, updateRequest } from "./util"
+import { type MysqlTestTls, mysqlTestTls } from "./mysql-test-tls"
+import { createRequest, deleteRequest, updateRequest } from "./util"
 
 jest.mock("@aws-sdk/client-secrets-manager")
 const SecretsManagerClientMock = SecretsManagerClient as jest.MockedClass<
@@ -24,7 +25,7 @@ const BACKSLASH_PASSWORD_ARN =
 const BACKSLASH_PASSWORD = "back\\slash'quote"
 
 let mysqlContainer: StartedTestContainer
-let tls: Awaited<ReturnType<typeof mysqlTestTls>>
+let tls: MysqlTestTls
 let mysqlHost: string
 let mysqlPort: number
 

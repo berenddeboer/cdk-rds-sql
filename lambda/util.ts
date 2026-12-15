@@ -1,34 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import type {
   CloudFormationCustomResourceCreateEvent,
   CloudFormationCustomResourceDeleteEvent,
   CloudFormationCustomResourceUpdateEvent,
 } from "aws-lambda"
 import type { Client } from "pg"
-import type { StartedTestContainer } from "testcontainers"
 import type { ResourceProperties } from "./types"
-
-// Use the container's own CA for both the Lambda handler and direct test connections.
-export async function mysqlTestTls(container: StartedTestContainer) {
-  const { stdout: ca, exitCode } = await container.exec(["cat", "/var/lib/mysql/ca.pem"])
-  if (exitCode !== 0) throw new Error("Could not read the MySQL container CA")
-  const root = mkdtempSync(join(tmpdir(), "mysql-tls-"))
-  writeFileSync(join(root, "global-bundle.pem"), ca)
-  const env = jest.replaceProperty(process, "env", {
-    ...process.env,
-    SSL: "true",
-    LAMBDA_TASK_ROOT: root,
-  })
-  return {
-    ssl: { ca, rejectUnauthorized: true },
-    cleanup() {
-      env.restore()
-      rmSync(root, { recursive: true, force: true })
-    },
-  }
-}
 
 // Helper interface to simplify test request creation
 export interface ResourcePropertiesInput {
