@@ -1,0 +1,3 @@
+# Accept findings recorded in arbitre-baseline.json.
+# New findings still fail hk. Refresh with: mise exec -- arbitre --baseline-write
+baseline: auto

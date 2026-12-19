@@ -274,7 +274,7 @@ const lintWorkflow = githubProject.tryFindWorkflow("pull-request-lint")
 if (!lintWorkflow?.file) throw new Error("Expected pull-request-lint workflow")
 lintWorkflow.file.addOverride("jobs.pull-request-lint.timeout-minutes", 5)
 
-// Same jactionlint step as hk.pkl, with hk/jactionlint/shellcheck versions from mise.toml.
+// Same Arbitre step as hk.pkl, with tool versions from mise.toml.
 // pull_request (not pull_request_target) also runs for Dependabot and other bot PRs, with a
 // read-only token, and checks out the PR so workflow edits are linted rather than executed.
 const workflowChecks = new github.GithubWorkflow(githubProject, "workflow-checks", {
@@ -288,6 +288,7 @@ const workflowChecks = new github.GithubWorkflow(githubProject, "workflow-checks
 workflowChecks.on({
   pullRequest: {},
 })
+// Keep the existing GitHub check name during the linter migration.
 workflowChecks.addJob("jactionlint", {
   runsOn: ["ubuntu-latest"],
   timeoutMinutes: 10,
@@ -309,12 +310,12 @@ workflowChecks.addJob("jactionlint", {
       uses: "jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550",
       with: {
         cache: false,
-        install_args: "hk jactionlint shellcheck",
+        install_args: "hk arbitre shellcheck",
       },
     },
     {
-      name: "jactionlint",
-      run: "hk check --all --step jactionlint",
+      name: "Arbitre",
+      run: "hk check --all --step arbitre",
     },
   ],
 })

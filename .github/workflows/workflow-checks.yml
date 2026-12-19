@@ -22,8 +22,8 @@ jobs:
         uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550
         with:
           cache: false
-          install_args: hk jactionlint shellcheck
-      - name: jactionlint
-        id: jactionlint
-        run: hk check --all --step jactionlint
+          install_args: hk arbitre shellcheck
+      - name: Arbitre
+        id: arbitre
+        run: hk check --all --step arbitre
     timeout-minutes: 10

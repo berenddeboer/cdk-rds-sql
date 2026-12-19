@@ -108,32 +108,26 @@ Projen tasks:
 ## GitHub Actions checks
 
 `hk.pkl` lints workflows, Dependabot config, and composite actions with
-jactionlint. `mise.toml` pins `jactionlint` 2.3.0 and the `shellcheck` 0.11.0
-that jactionlint shells out to. Run that pin through mise. A `jactionlint`
-already on `PATH` can be another version.
+Arbitre. Run it through mise to use the Arbitre and ShellCheck pins in
+`mise.toml`.
 
-The hk step is `jactionlint --baseline --sarif-hide-baselined --format sarif`.
-`.github/jactionlint.yaml` sets `baseline: auto`, so findings recorded in
-`.github/jactionlint-baseline.json` are accepted and any other finding fails.
-`mise run check` includes the step. To run only it:
+`.github/arbitre-baseline.json` records accepted findings. The hk step hides
+them from SARIF and fails on new findings. `mise run check` includes the step.
+To run only it:
 
 ```bash
-mise exec -- hk check --all --step jactionlint
+mise exec -- hk check --all --step arbitre
 ```
 
-### Refreshing the jactionlint baseline
+### Refreshing the Arbitre baseline
 
-The baseline matches by fingerprint and context hash, which include the finding
-text. After a projen upgrade, a Dependabot action bump, or another
-generated-workflow change, an already accepted finding can fail again because
-the old entry still names the previous text. The old entry then matches
-nothing. Changing `actions/setup-node@v7.0.0` to `v7.0.1` in
-`.github/workflows/build.yml` does this for the three baselined `unpinned-uses`
-findings in that file.
+The baseline matches by fingerprint and, for most rules, falls back to a
+context hash that excludes the finding message. Editing the source line of
+an accepted finding can make its old entry unused and report the finding again.
 
 Re-baseline only for that drift, and only after confirming each new finding is
 that stale-baseline effect and not a real regression. Commit the refreshed
-`.github/jactionlint-baseline.json` in the same commit or pull request as the
+`.github/arbitre-baseline.json` in the same commit or pull request as the
 workflow change. Do not refresh the baseline to hide a finding you introduced,
 and do not edit the JSON by hand.
 
@@ -142,14 +136,14 @@ and do not edit the JSON by hand.
    naming the new generated text:
 
    ```bash
-   mise exec -- jactionlint --baseline
+   mise exec -- arbitre --baseline
    ```
 
 2. List entries that no longer match anything. They are reported as
    `unused-baseline-entry`:
 
    ```bash
-   mise exec -- jactionlint --baseline-check
+   mise exec -- arbitre --baseline-check
    ```
 
 3. Rewrite the baseline. Do not pass workflow paths, and do not combine this
@@ -158,18 +152,14 @@ and do not edit the JSON by hand.
    findings exist, so review the baseline diff before committing:
 
    ```bash
-   mise exec -- jactionlint --baseline-write
+   mise exec -- arbitre --baseline-write
    ```
 
 4. Confirm the hk step is clean:
 
    ```bash
-   mise exec -- hk check --all --step jactionlint
+   mise exec -- hk check --all --step arbitre
    ```
-
-`.github/jactionlint.yaml` mentions the same `--baseline-write` flag. Use the
-mise form so the `mise.toml` pin is the binary that runs. Install tools with
-`mise install` if `mise exec` cannot find `jactionlint`.
 
 ## SSL/TLS Configuration
 
