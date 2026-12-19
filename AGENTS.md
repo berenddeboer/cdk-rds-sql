@@ -109,7 +109,8 @@ Projen tasks:
 
 `hk.pkl` lints workflows, Dependabot config, and composite actions with
 Arbitre. Run it through mise to use the Arbitre and ShellCheck pins in
-`mise.toml`.
+`mise.toml`; binaries already on `PATH` may be different versions. If the
+pinned tools are missing, run `mise install hk arbitre shellcheck`.
 
 `.github/arbitre-baseline.json` records accepted findings. The hk step hides
 them from SARIF and fails on new findings. `mise run check` includes the step.
@@ -121,9 +122,10 @@ mise exec -- hk check --all --step arbitre
 
 ### Refreshing the Arbitre baseline
 
-The baseline matches by fingerprint and, for most rules, falls back to a
-context hash that excludes the finding message. Editing the source line of
-an accepted finding can make its old entry unused and report the finding again.
+Arbitre [matches baseline entries](https://github.com/jdx/arbitre/blob/v3.1.0/docs/baseline.md#how-a-finding-matches)
+by fingerprint and, for most rules, falls back to a context hash that excludes
+the finding message. Editing the source line of an accepted finding can make
+its old entry unused and report the finding again.
 
 Re-baseline only for that drift, and only after confirming each new finding is
 that stale-baseline effect and not a real regression. Commit the refreshed
